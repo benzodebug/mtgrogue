@@ -67,12 +67,10 @@ try {
   await evalJs(`(() => { for (let i = 0; i < 40 && window.__rw.run().queue.length; i++) for (const s of ['[data-run="openPack"]', '[data-run="ackPack"]', '[data-run="ackDeck"]']) document.querySelector(s)?.click(); })()`);
   await load(toFight);
   check(await seen("#healBtn") && !(await seen("#winBtn")), "the run screen has the heal button on this computer");
-  const top = () => evalJs('Math.round(document.querySelector(".run-body").getBoundingClientRect().top)');
-  const at = await top();
   await shot("run");
-  await evalJs('document.documentElement.dataset.playtest = "off"');
-  check((await top()) === at, `the buttons don't move the run screen (${at}, the same without them)`);
-  await evalJs('document.documentElement.dataset.playtest = "on"');
+  // with and without them, measured in one go: a font or picture arriving in between would look like the buttons' doing
+  const [on, off] = await evalJs('(() => { const h = document.documentElement, top = () => Math.round(document.querySelector(".run-body").getBoundingClientRect().top); const a = top(); h.dataset.playtest = "off"; const b = top(); h.dataset.playtest = "on"; return [a, b]; })()');
+  check(on === off, `the buttons don't move the run screen (${on}, without them ${off})`);
   await click("#healBtn");
   check((await evalJs("window.__rw.run().life")) === 20, "between duels: life 9 > 20");
 
@@ -120,8 +118,11 @@ try {
   // the next duel, with the option off
   await evalJs('document.querySelector("#playtestOn").click()');
   check(!(await seen("#healBtn")), "option off: gone from the run screen");
-  await evalJs(`(() => { for (let i = 0; i < 60 && !window.__rw.run().fight; i++) { for (const s of ['[data-run="openPack"]', '[data-run="ackPack"]', '[data-run="skip"]', '[data-run="ack"]', '[data-run="route"]', '[data-run="pickSkip"]', '[data-run="ackRelic"]']) document.querySelector(s)?.click(); const c = [...document.querySelectorAll('[data-run="choose"]:not([disabled])')].pop(); c?.click(); } })()`);
-  check(await go(), "the next duel starts after a duel won this way");
+  await evalJs(`(() => { for (let i = 0; i < 60 && (!window.__rw.run().fight || window.__rw.run().queue.length); i++) { for (const s of ['[data-run="openPack"]', '[data-run="ackPack"]', '[data-run="skip"]', '[data-run="ack"]', '[data-run="route"]', '[data-run="pickSkip"]', '[data-run="ackRelic"]']) document.querySelector(s)?.click(); const c = [...document.querySelectorAll('[data-run="choose"]:not([disabled])')].pop(); c?.click(); } })()`);
+  const where = () => evalJs(`JSON.stringify((() => { const r = window.__rw.run(), d = window.__rw.duel; return { screen: document.body.dataset.screen, step: r.step, node: r.node, queue: r.queue.map(x => x.kind), fight: r.fight?.enemyId ?? null, prompt: d.prompt?.input.type ?? null, engine: !!d.engine, over: d.view?.gameOver ?? null, toast: document.querySelector("#toast").textContent, offers: [...document.querySelectorAll("#runscreen [data-run]")].map(e => e.dataset.run + (e.disabled ? "(off)" : "")).join(" ") }; })())`);
+  const before = await where(), started = await go();
+  check(started, "the next duel starts after a duel won this way");
+  if (!started) console.log("  before:", before, "\n  after: ", await where());
   check(!(await seen("#winBtn")) && !(await seen("#healBtn")), "option off: gone from the duel");
 
   console.log("page errors:", errors.length ? [...new Set(errors)].slice(0, 10).join("\n") : "none");
