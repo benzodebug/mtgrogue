@@ -1,0 +1,609 @@
+// The run: one character crossing the multiverse, plane by plane. Pure state and rules, no DOM (main.ts draws it,
+// test/run-check.ts drives it in Node).
+//  - The COLLECTION (every card owned this run) and the ACTIVE DECK (what's played) are separate. Taking a card out
+//    of the deck never touches the collection; the collection only changes through rewards, events and shops, and it
+//    carries across planes. Both are thrown away when the run ends.
+//  - A plane is a list of steps (Plane.steps); each step becomes a node when reached (which enemy, which event).
+//  - Anything waiting for the player (a reward to pick, a shop, choosing cards from the collection, the result of
+//    an event) goes into `queue`; the run moves to the next step when the queue is empty, no fight is pending and
+//    the node is done.
+//  - Life carries over between duels; above maxLife it drops back after a duel; beating a boss heals to maxLife.
+import { CHARACTERS, type Character } from "./characters.ts";
+import type { Decklist } from "./decks.ts";
+import type { Loadout } from "./relics.ts";
+import { relicById } from "./relics.ts";
+import { cardInfo, isBasic, majorType, powerOf, setOf, suggestDeck, total, BASICS, type CardCounts } from "./cards.ts";
+import { startingPacks, type PackWrap } from "./startpacks.ts";
+import { offerCards, poolOf, priceOf, relicPrice, upgradeOf, openPack, curatedOffer, bossOffer, pickRelic, identityOf, fitsIdentity } from "./rewards.ts";
+import type { Relic } from "./relics.ts";
+import { PLANES, START_PLANE, PLANES_PER_RUN, planeById, enemyById } from "./planes/index.ts";
+import type { Plane, Enemy, RewardConfig, StepKind, EventCtx, GameEvent } from "./planes/types.ts";
+
+export const BASE_LIFE = 20;
+export const START_GOLD = 30;
+/** Deck rules (configurable here; the deckbuilder and the fight check use them). */
+export const DECK_RULES = { minDeck: 30, maxCopies: 4 };
+/**
+ * The shop step's stock and prices (gold). Cards: `cards` in all: `themed` hand-picked ones of the character
+ * (ownpacks.ts), the rest from the plane, `onColour` in all in the deck's colours, at `factor` of the usual price (rewards.ts priceOf), one of them half price. A reroll costs twice as much each time.
+ */
+export const SHOP = {
+  cards: 6, themed: 2, onColour: 4, power: [4, 8] as [number, number], factor: 0.7, relics: 2,
+  packs: { normal: 30, elite: 70 }, heal: { life: 8, price: 25 }, sell: { count: 3, each: 8 }, reroll: 10,
+};
+const KEY = "rw.run2";
+/** Events met lately, over several runs (newest last): the next run prefers others. */
+const RECENT_KEY = "rw.recentEvents", RECENT = 8;
+function recentEvents(): string[] { try { const a = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(a) ? a : []; } catch { return []; } }
+
+export interface RunNode {
+  kind: StepKind;
+  done: boolean;
+  enemyId?: string;
+  eventId?: string;
+  /** "choice": the normal and the elite option. */
+  options?: { enemyId: string; elite: boolean }[];
+}
+
+export interface FightPlan {
+  enemyId: string;
+  elite: boolean;
+  /** Easier version (the plane's first fight, an event's hunt): life change and strongest cards cut. */
+  lifeDelta: number;
+  cutCards: number;
+  reward: RewardConfig;
+  /** Started by an event (not a step of the plane). */
+  fromEvent: boolean;
+}
+
+export type Pending =
+  | { kind: "text"; title: string; text: string }
+  | { kind: "reward"; title: string; gold: number; offer: string[]; pick: number; from: string; style?: "curated" | "boss" | "event"; tier?: "normal" | "elite" | "boss" }
+  /** A booster: its cards joined the collection when it was made; the screen opens and reveals it. */
+  | { kind: "pack"; title: string; packName: string; tier: "normal" | "elite"; cards: string[]; gold: number; /** From an event, not a won fight. */ found?: boolean }
+  /** One of the boosters a run starts with (its cards are in the collection already, like the others). */
+  | { kind: "startPack"; wrap: PackWrap; cards: string[]; no: number; of: number }
+  /** After the starting boosters: look at the suggested deck, or build your own. */
+  | { kind: "deck" }
+  /** A relic gained (already in r.relics): the screen reveals it. */
+  | { kind: "relic"; id: string; tier: "elite" | "boss" | "event"; from: string }
+  | { kind: "pickCollection"; purpose: "remove" | "sell" | "duplicate" | "upgrade"; count: number; title: string; goldEach: number; price?: number; only?: "creature"; mandatory?: boolean; /** Only copies the deck doesn't use. */ spare?: boolean }
+  | { kind: "shop"; title: string; cards: ShopCard[]; relics: { id: string; price: number; sold: boolean }[]; removal: number | null; /** The plane's own shop (step "shop"); an event's merchant has none of this. */ full?: ShopFull }
+  | { kind: "planeSelect"; destinations: string[] };
+export interface ShopCard { name: string; price: number; sold: boolean; /** The price before the discount. */ was?: number }
+export interface ShopFull {
+  packs: { tier: "normal" | "elite"; price: number; sold: boolean }[];
+  heal: { life: number; price: number; sold: boolean };
+  /** Cards the keeper still buys, and for how much. */
+  sell: { left: number; each: number };
+  reroll: number;
+  /** What just happened, in the keeper's panel. */
+  note: string;
+}
+const PENDING_KINDS = new Set(["text", "reward", "pack", "startPack", "deck", "relic", "pickCollection", "shop", "planeSelect"]);
+
+export interface Run {
+  v: 2;
+  charId: string;
+  rng: number;
+  life: number;
+  maxLife: number;
+  gold: number;
+  collection: [string, number][];
+  deck: [string, number][];
+  relics: string[];
+  curses: string[];
+  planeId: string;
+  /** Planes cleared before this one (0 on the first plane). */
+  planeNo: number;
+  visited: string[];
+  step: number;
+  node: RunNode;
+  /** Enemies and events already met this run (no repeats). */
+  seen: string[];
+  queue: Pending[];
+  fight: FightPlan | null;
+  result: null | "won" | "lost";
+  /** What happened, in order: the story of the run. */
+  story: string[];
+  /** What each step of the current plane was (enemy beaten, event met), for the plane's path. */
+  trail: string[];
+  stats: { fights: number; elites: number; bosses: number; cards: number; gold: number };
+}
+
+// ---- persistence ----------------------------------------------------------------------------------------------------
+let current: Run | null = load();
+function load(): Run | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(KEY) ?? "null");
+    if (!(r && r.v === 2 && planeById(r.planeId))) return null;
+    // a run saved by an older build: drop screens that don't exist any more (the old boss-reward choice)
+    r.queue = (r.queue ?? []).filter((p: { kind: string }) => PENDING_KINDS.has(p.kind));
+    // a merchant saved when shops had one relic
+    for (const p of r.queue) if (p.kind === "shop" && !p.relics) { p.relics = p.relic ? [p.relic] : []; delete p.relic; }
+    // saved before the plane had a shop: its later steps moved on by one
+    const steps = planeById(r.planeId)!.steps;
+    if (steps[r.step] !== r.node.kind && steps.includes(r.node.kind)) { r.step = steps.lastIndexOf(r.node.kind); r.trail.splice(steps.indexOf("shop"), 0, ""); }
+    // a run that ended because no other plane was built yet goes on now that there is one
+    if (r.result === "won" && r.node.kind === "next") {
+      const left = unvisited(r);
+      if (left.length) { r.result = null; r.queue = [{ kind: "planeSelect", destinations: left.slice(0, 3) }]; }
+    }
+    return r;
+  } catch { return null; }
+}
+function unvisited(r: Run) { return r.visited.length < PLANES_PER_RUN ? PLANES.filter((x) => !r.visited.includes(x.id)).map((x) => x.id) : []; }
+export function save() { if (current) localStorage.setItem(KEY, JSON.stringify(current)); else localStorage.removeItem(KEY); }
+export const run = () => current;
+export function endRun() { current = null; save(); }
+/** For tests: use this run as the current one. */
+export function setRun(r: Run | null) { current = r; save(); }
+
+// ---- small helpers -----------------------------------------------------------------------------------------------
+/** The run's seeded random numbers (mulberry32), so a saved run continues the same way. */
+export function rndOf(r: Run) {
+  return () => {
+    let t = (r.rng = (r.rng + 0x6d2b79f5) >>> 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+const pickOne = <T,>(xs: T[], rnd: () => number): T | undefined => xs[Math.floor(rnd() * xs.length)];
+export const counts = (entries: [string, number][]): CardCounts => new Map(entries.filter(([, n]) => n > 0));
+export const planeOf = (r: Run): Plane => planeById(r.planeId)!;
+export const collectionOf = (r: Run) => counts(r.collection);
+export const deckOf = (r: Run) => counts(r.deck);
+export function setDeck(r: Run, deck: CardCounts) { r.deck = [...deck].filter(([, n]) => n > 0); save(); }
+function setCollection(r: Run, c: CardCounts) {
+  r.collection = [...c].filter(([, n]) => n > 0);
+  // the deck never holds more copies than the collection (basics are free)
+  const d = deckOf(r);
+  for (const [n, k] of d) if (!isBasic(n)) d.set(n, Math.min(k, c.get(n) ?? 0));
+  setDeck(r, d);
+}
+function addCards(r: Run, names: string[]) {
+  const c = collectionOf(r);
+  for (const n of names) if (!isBasic(n)) c.set(n, (c.get(n) ?? 0) + 1);
+  setCollection(r, c);
+  r.stats.cards += names.length;
+}
+function removeCard(r: Run, name: string) {
+  const c = collectionOf(r);
+  if (c.get(name)) c.set(name, c.get(name)! - 1);
+  setCollection(r, c);
+}
+const tell = (r: Run, s: string) => { r.story.push(s); };
+/** What the reward generators need to know about the run. */
+const rewardCtx = (r: Run) => ({ plane: planeOf(r), planeNo: r.planeNo, deck: deckOf(r), collection: collectionOf(r) });
+/** Gain a relic: into the run, with its run effects (more maximum life). */
+export function gainRelic(r: Run, id: string, verb = "Gained") {
+  const rl = relicById(id);
+  if (!rl || r.relics.includes(id)) return null;
+  r.relics.push(id);
+  if (rl.maxLife) { r.maxLife += rl.maxLife; r.life += rl.maxLife; }
+  tell(r, `${verb} the relic ${rl.name}.`);
+  return rl;
+}
+/** A relic that is always given: the first pool with one the run doesn't own yet. */
+function guaranteedRelic(r: Run, pools: Relic[][], rnd: () => number): string | null {
+  for (const pool of pools) {
+    const rl = pickRelic(pool, r.relics, rnd);
+    if (rl) { gainRelic(r, rl.id, "Claimed"); return rl.id; }
+  }
+  return null;
+}
+export const fightEnemy = (r: Run) => (r.fight ? enemyById(r.fight.enemyId) : null);
+
+// ---- starting a run ------------------------------------------------------------------------------------------------
+/** The deck the game suggests from everything owned right now. */
+export const suggestedDeck = (r: Run, ch: Character): CardCounts => suggestDeck(collectionOf(r), DECK_RULES.minDeck, ch.color, ch.signature, ch.pack.cards);
+/** Starting boosters still to open. */
+export const openingPacks = (r: Run) => r.queue.some((p) => p.kind === "startPack");
+
+export function newRun(ch: Character, seed = (Math.random() * 2 ** 32) >>> 0): Run {
+  current = {
+    v: 2, charId: ch.id, rng: seed, life: BASE_LIFE, maxLife: BASE_LIFE, gold: START_GOLD,
+    collection: ch.signature.map(([n, k]) => [n, k]), deck: [],
+    relics: ch.starterRelic ? [ch.starterRelic.id] : [], curses: [],
+    planeId: START_PLANE, planeNo: 0, visited: [START_PLANE], step: 0, node: { kind: "fight", done: false },
+    seen: [], queue: [], fight: null, result: null, story: [], trail: [], stats: { fights: 0, elites: 0, bosses: 0, cards: 0, gold: 0 },
+  };
+  tell(current, `${ch.name} set out for ${planeOf(current).name}.`);
+  // the starting boosters, and a deck to begin with
+  const packs = startingPacks(ch, planeOf(current), rndOf(current));
+  const c = collectionOf(current);
+  for (const p of packs) for (const n of p.cards) c.set(n, (c.get(n) ?? 0) + 1);
+  setCollection(current, c);
+  setDeck(current, suggestedDeck(current, ch));
+  packs.forEach((p, i) => current!.queue.push({ kind: "startPack", wrap: p.wrap, cards: p.cards, no: i + 1, of: packs.length }));
+  current.queue.push({ kind: "deck" });
+  tell(current, `Opened ${packs.map((p) => p.wrap.name).join(", ")}.`);
+  enterStep(current);
+  save();
+  return current;
+}
+
+// ---- steps ---------------------------------------------------------------------------------------------------------
+function fightPlan(r: Run, e: Enemy, opts: Partial<FightPlan> = {}): FightPlan {
+  return { enemyId: e.id, elite: e.tier === "elite", lifeDelta: 0, cutCards: 0, reward: e.reward, fromEvent: false, ...opts };
+}
+function freshEnemies(r: Run, list: Enemy[]) {
+  const fresh = list.filter((e) => !r.seen.includes(e.id));
+  return fresh.length ? fresh : list;
+}
+function eventSlot(r: Run) { return planeOf(r).steps.slice(0, r.step).filter((s) => s === "event").length + 1 as 1 | 2; }
+
+/** Set up the node for the step just reached. */
+function enterStep(r: Run) {
+  const p = planeOf(r), rnd = rndOf(r);
+  const kind = p.steps[r.step];
+  r.node = { kind, done: false };
+  if (kind === "fight") {
+    const e = pickOne(freshEnemies(r, p.commonEnemies), rnd)!;
+    r.node.enemyId = e.id;
+    r.seen.push(e.id);
+    const first = r.step === 0;
+    r.fight = fightPlan(r, e, first ? { lifeDelta: p.firstFight.lifeDelta, cutCards: p.firstFight.cutCards } : {});
+  } else if (kind === "event") {
+    const slot = eventSlot(r);
+    const pool = p.events.filter((ev) => ev.slots.includes(slot) && !r.seen.includes(ev.id));
+    const lately = recentEvents(), fresh = pool.filter((ev) => !lately.includes(ev.id));
+    const ev = pickOne(fresh.length ? fresh : pool.length ? pool : p.events.filter((x) => x.slots.includes(slot)), rnd)!;
+    localStorage.setItem(RECENT_KEY, JSON.stringify([...lately.filter((id) => id !== ev.id), ev.id].slice(-RECENT)));
+    r.node.eventId = ev.id;
+    r.seen.push(ev.id);
+  } else if (kind === "choice") {
+    const normal = pickOne(freshEnemies(r, p.commonEnemies), rnd)!;
+    const elite = pickOne(freshEnemies(r, p.eliteEnemies), rnd)!;
+    r.node.options = [{ enemyId: normal.id, elite: false }, { enemyId: elite.id, elite: true }];
+  } else if (kind === "shop") {
+    r.queue.push(planeShop(r, rnd));
+    r.trail[r.step] = p.shop.title;
+    r.node.done = true;
+  } else if (kind === "boss") {
+    const e = pickOne(p.bosses, rnd)!;
+    r.node.enemyId = e.id;
+    r.seen.push(e.id);
+    r.fight = fightPlan(r, e);
+  } else if (kind === "bossReward") {
+    // the boss's card pick (one of three) and its relic (always one)
+    const boss = enemyById(r.seen.filter((id) => enemyById(id)?.tier === "boss").pop() ?? "");
+    const ctx = rewardCtx(r);
+    const pool = boss && p.rewards.boss[boss.id];
+    const offer = pool ? bossOffer({ ...ctx, boss: pool }, rnd) : curatedOffer({ ...ctx, cfg: p.rewards.curated.elite }, rnd);
+    r.queue.push({ kind: "reward", title: boss ? `The spoils of ${boss.name}` : "The boss's spoils", gold: 0, offer, pick: 1, from: boss?.id ?? "", style: "boss", tier: "boss" });
+    const relic = guaranteedRelic(r, [boss ? p.rewards.bossRelics[boss.id] ?? [] : [], p.rewards.eliteRelics, p.relicPool], rnd);
+    if (relic) r.queue.push({ kind: "relic", id: relic, tier: "boss", from: boss?.id ?? "" });
+    r.node.done = true;
+  } else if (kind === "next") {
+    const left = unvisited(r);
+    if (left.length) {
+      const shuffled = left.map((id) => [rnd(), id] as const).sort((a, b) => a[0] - b[0]).map(([, id]) => id);
+      r.queue.push({ kind: "planeSelect", destinations: shuffled.slice(0, 3) });
+    } else {
+      // the last plane built so far: the run is complete
+      r.result = "won";
+      tell(r, `${planeOf(r).name} is conquered. The road to the next planes isn't open yet.`);
+    }
+    r.node.done = true;
+  }
+}
+
+// ---- the plane's shop ----------------------------------------------------------------------------------------------
+/** The shelf of cards: most in the deck's colours, one at half price. */
+function shopCards(r: Run, rnd: () => number, exclude: string[] = []): ShopCard[] {
+  const deck = deckOf(r), id = identityOf(deck);
+  const opts = { plane: planeOf(r), planeNo: r.planeNo, collection: collectionOf(r), deck, power: SHOP.power, planeShare: 1 };
+  const left = (CHARACTERS.find((c) => c.id === r.charId)?.pack.cards ?? []).filter((n) => !exclude.includes(n) && (opts.collection.get(n) ?? 0) < 4 && powerOf(n) >= SHOP.power[0]);
+  const themed: string[] = [];
+  while (themed.length < SHOP.themed && left.length) themed.push(left.splice(Math.floor(rnd() * left.length), 1)[0]);
+  const own = [...themed, ...offerCards({ ...opts, count: SHOP.onColour - themed.length, exclude: [...exclude, ...themed], filter: (n) => !!cardInfo(n)?.colors.length && fitsIdentity(n, id) }, rnd)];
+  const rest = offerCards({ ...opts, count: SHOP.cards - own.length, exclude: [...exclude, ...own] }, rnd);
+  const cards: ShopCard[] = [...own, ...rest].map((name) => ({ name, price: Math.max(5, Math.round((priceOf(name) * SHOP.factor) / 5) * 5), sold: false }));
+  const deal = pickOne(cards, rnd);
+  if (deal) { deal.was = deal.price; deal.price = Math.ceil(deal.price / 2); }
+  return cards;
+}
+function planeShop(r: Run, rnd: () => number): Pending {
+  const p = planeOf(r), relics: Relic[] = [], deck = [...deckOf(r)];
+  const useful = p.shop.relics.filter((x) => !x.needs || deck.reduce((a, [n, k]) => a + (new RegExp(x.needs!).test(`${cardInfo(n)?.type}\n${cardInfo(n)?.text}`.toLowerCase()) ? k : 0), 0) >= 3);
+  while (relics.length < SHOP.relics) {
+    const x = pickRelic(useful, [...r.relics, ...relics.map((y) => y.id)], rnd);
+    if (!x) break;
+    relics.push(x);
+  }
+  return {
+    kind: "shop", title: p.shop.title, cards: shopCards(r, rnd), removal: null,
+    relics: relics.map((x) => ({ id: x.id, price: relicPrice(x.rarity), sold: false })),
+    full: {
+      packs: (["normal", "elite"] as const).map((tier) => ({ tier, price: SHOP.packs[tier], sold: false })),
+      heal: { ...SHOP.heal, sold: false }, sell: { left: SHOP.sell.count, each: SHOP.sell.each }, reroll: SHOP.reroll, note: "",
+    },
+  };
+}
+/** A booster of the plane: its cards join the collection now, its screen shows them. */
+function foundPack(r: Run, tier: "normal" | "elite", title: string, rnd: () => number): Pending {
+  const cfg = planeOf(r).rewards.packs[tier], cards = openPack({ ...rewardCtx(r), cfg }, rnd);
+  addCards(r, cards);
+  tell(r, `Opened a pack (${cfg.name}): ${cards.join(", ")}.`);
+  return { kind: "pack", title, packName: cfg.name, tier, cards, gold: 0, found: true };
+}
+
+/** After every action: move on while nothing is waiting. */
+export function settle(r: Run) {
+  while (!r.result && !r.queue.length && !r.fight && r.node.done && r.step < planeOf(r).steps.length - 1) {
+    r.step++;
+    enterStep(r);
+  }
+  save();
+}
+
+// ---- the normal / elite choice -----------------------------------------------------------------------------------
+export function chooseRoute(r: Run, elite: boolean) {
+  const opt = r.node.options?.find((o) => o.elite === elite);
+  const e = opt && enemyById(opt.enemyId);
+  if (!e || r.fight) return;
+  r.node.enemyId = e.id;
+  r.seen.push(e.id);
+  r.fight = fightPlan(r, e);
+  tell(r, elite ? `Chose the elite path: ${e.name}.` : `Chose the safer path: ${e.name}.`);
+  save();
+}
+
+// ---- duels ---------------------------------------------------------------------------------------------------------
+/** Everything a duel needs: both loadouts, both decks. */
+export function duelSetup(r: Run, ch: Character) {
+  const f = r.fight!, e = enemyById(f.enemyId)!, p = planeOf(r);
+  const mine = [...r.relics, ...r.curses].map(relicById).filter((x): x is NonNullable<typeof x> => !!x);
+  const me: Loadout = { baseLife: r.life, relics: mine };
+  const ai: Loadout = { baseLife: Math.max(5, e.life + f.lifeDelta), relics: [p.modifier, ...(e.signature ? [e.signature] : []), ...(e.curses ?? [])] };
+  return { me, ai, myDeck: toDecklist(`${ch.name}'s deck`, deckOf(r)), theirDeck: easedDeck(e, f.cutCards), enemy: e };
+}
+
+/** An enemy's deck with its strongest cards swapped for basic lands (the plane's first fight). */
+export function easedDeck(e: Enemy, cut: number): Decklist {
+  if (!cut) return e.deck;
+  const copies = e.deck.cards.flatMap((c) => (majorType(cardInfo(c.name)?.type ?? "") === "Land" ? [] : Array<string>(c.count).fill(c.name)));
+  const gone = copies.sort((a, b) => powerOf(b) - powerOf(a) || (cardInfo(b)?.cmc ?? 0) - (cardInfo(a)?.cmc ?? 0)).slice(0, cut);
+  const m = new Map(e.deck.cards.map((c) => [c.name, c.count]));
+  for (const g of gone) m.set(g, m.get(g)! - 1);
+  const basic = BASICS.find((b) => b.color === e.colors[0])!.name;
+  m.set(basic, (m.get(basic) ?? 0) + gone.length);
+  return { name: e.deck.name, cards: [...m].filter(([, n]) => n > 0).map(([name, count]) => ({ name, count, setCode: setOf(name) })) };
+}
+
+export function toDecklist(name: string, deck: CardCounts): Decklist {
+  return { name, cards: [...deck].filter(([, n]) => n > 0).map(([n, count]) => ({ name: n, count, setCode: setOf(n) })) };
+}
+
+/** A duel ended: the result goes into the run (once). */
+export function finishFight(r: Run, won: boolean, lifeLeft: number) {
+  const f = r.fight;
+  if (!f) return;
+  const e = enemyById(f.enemyId)!, p = planeOf(r), rnd = rndOf(r);
+  r.fight = null;
+  if (!won) {
+    r.result = "lost";
+    r.life = Math.max(0, lifeLeft);
+    tell(r, `Fell to ${e.name} on ${p.name}.`);
+    save();
+    return;
+  }
+  r.stats.fights++;
+  if (e.tier === "elite") r.stats.elites++;
+  if (e.tier === "boss") r.stats.bosses++;
+  r.life = e.tier === "boss" ? r.maxLife : Math.min(r.maxLife, lifeLeft);
+  const gold = Math.round(f.reward.gold[0] + rnd() * (f.reward.gold[1] - f.reward.gold[0]));
+  r.gold += gold;
+  r.stats.gold += gold;
+  tell(r, `Beat ${e.name}${e.tier === "boss" ? " and healed to full" : ` with ${Math.max(0, lifeLeft)} life left`}.`);
+  // the rewards: a booster (straight into the collection), a curated pick, and for elites a relic, always
+  const tier = f.reward.relic === "elite" ? "elite" : "normal";
+  let packCards: string[] = [];
+  if (f.reward.pack) {
+    const cfg = p.rewards.packs[f.reward.pack];
+    packCards = openPack({ ...rewardCtx(r), cfg }, rnd);
+    addCards(r, packCards);
+    tell(r, `Opened a pack (${cfg.name}): ${packCards.join(", ")}.`);
+    r.queue.push({ kind: "pack", title: `Spoils of ${e.name}`, packName: cfg.name, tier: f.reward.pack, cards: packCards, gold });
+  }
+  if (f.reward.curated) {
+    const cfg = p.rewards.curated[f.reward.curated];
+    const offer = curatedOffer({ ...rewardCtx(r), cfg, exclude: packCards }, rnd);
+    r.queue.push({ kind: "reward", title: cfg.title, gold: f.reward.pack ? 0 : gold, offer, pick: 1, from: e.id, style: "curated", tier });
+  }
+  if (!f.reward.pack && !f.reward.curated) r.queue.push({ kind: "text", title: `${e.name} is beaten`, text: `You found ${gold} gold.` });
+  if (f.reward.relic) {
+    const relic = guaranteedRelic(r, [p.rewards.eliteRelics, p.relicPool], rnd);
+    if (relic) r.queue.push({ kind: "relic", id: relic, tier: "elite", from: e.id });
+  }
+  if (!f.fromEvent) { r.node.done = true; r.trail[r.step] = e.name; }
+  save();
+}
+
+// ---- resolving what's waiting ----------------------------------------------------------------------------------------
+const head = (r: Run) => r.queue[0];
+function done(r: Run) { r.queue.shift(); settle(r); }
+
+export function ackText(r: Run) { if (head(r)?.kind === "text") done(r); }
+
+/** Take cards from a reward; an empty list skips them. */
+export function takeReward(r: Run, names: string[]) {
+  const h = head(r);
+  if (h?.kind !== "reward") return;
+  const chosen = names.filter((n) => h.offer.includes(n)).slice(0, h.pick);
+  if (chosen.length) { addCards(r, chosen); tell(r, `Took ${chosen.join(", ")}.`); }
+  done(r);
+}
+/** The booster and relic screens only show what was already gained. */
+export function ackPack(r: Run) { if (head(r)?.kind === "pack" || head(r)?.kind === "startPack") done(r); }
+export function ackDeck(r: Run) { if (head(r)?.kind === "deck") done(r); }
+export function ackRelic(r: Run) { if (head(r)?.kind === "relic") done(r); }
+
+export function resolvePick(r: Run, names: string[]): string | null {
+  const h = head(r);
+  if (h?.kind !== "pickCollection") return null;
+  const can = new Set(pickable(r, h));
+  const chosen = names.filter((n) => can.has(n)).slice(0, h.count);
+  if (h.mandatory && chosen.length < Math.min(h.count, pickable(r, h).length)) return "Choose a card first.";
+  const p = planeOf(r), rnd = rndOf(r);
+  r.queue.shift();
+  const lines: string[] = [];
+  for (const n of chosen) {
+    if (h.purpose === "remove") { removeCard(r, n); lines.push(`${n} left your collection.`); }
+    if (h.purpose === "sell") { removeCard(r, n); r.gold += h.goldEach; lines.push(`Sold ${n} for ${h.goldEach} gold.`); }
+    if (h.purpose === "duplicate") { addCards(r, [n, n]); lines.push(`You now own two more copies of ${n}.`); }
+    if (h.purpose === "upgrade") {
+      const to = upgradeOf(n, p, rnd);
+      if (to) { removeCard(r, n); addCards(r, [to]); lines.push(`${n} became ${to}.`); }
+      else lines.push(`Nothing stronger fits ${n}; you keep it.`);
+    }
+  }
+  const shop = head(r)?.kind === "shop" ? (head(r) as Extract<Pending, { kind: "shop" }>) : null; // chosen inside a shop
+  if (h.price && chosen.length) { r.gold -= h.price; if (shop) shop.removal = null; } // once per shop
+  if (shop?.full) {
+    if (lines.length) { tell(r, lines.join(" ")); shop.full.sell.left -= chosen.length; shop.full.note = `Sold ${chosen.join(", ")} for ${chosen.length * h.goldEach} gold.`; }
+  } else if (lines.length) { tell(r, lines.join(" ")); r.queue.unshift({ kind: "text", title: "Done", text: lines.join(" ") }); }
+  settle(r);
+  return null;
+}
+/** Cards that can be chosen for a pick from the collection. */
+export function pickable(r: Run, h: Extract<Pending, { kind: "pickCollection" }>) {
+  const deck = deckOf(r);
+  return [...collectionOf(r)].filter(([n, k]) => !h.spare || k > (deck.get(n) ?? 0)).map(([n]) => n).filter((n) => h.only !== "creature" || majorType(cardInfo(n)?.type ?? "") === "Creature");
+}
+
+export function buy(r: Run, what: { card?: string; relic?: string; removal?: boolean; pack?: "normal" | "elite"; heal?: boolean; sell?: boolean; reroll?: boolean }) {
+  const h = head(r);
+  if (h?.kind !== "shop") return "No shop here.";
+  const full = h.full, note = (s: string) => { if (full) full.note = s; };
+  if (what.card) {
+    const item = h.cards.find((c) => c.name === what.card && !c.sold);
+    if (!item) return "Already sold.";
+    if (r.gold < item.price) return `You need ${item.price} gold.`;
+    r.gold -= item.price; item.sold = true; addCards(r, [item.name]); tell(r, `Bought ${item.name}.`);
+    note(`${item.name} joined your collection. Put it in your deck under Collection & deck.`);
+  } else if (what.relic) {
+    const item = h.relics.find((x) => x.id === what.relic && !x.sold);
+    if (!item) return "Already sold.";
+    if (r.gold < item.price) return `You need ${item.price} gold.`;
+    r.gold -= item.price; item.sold = true; gainRelic(r, item.id, "Bought");
+    note(`${relicById(item.id)?.name} is yours for the rest of the run.`);
+  } else if (what.pack && full) {
+    const item = full.packs.find((x) => x.tier === what.pack && !x.sold);
+    if (!item) return "Already sold.";
+    if (r.gold < item.price) return `You need ${item.price} gold.`;
+    r.gold -= item.price; item.sold = true;
+    const pack = foundPack(r, item.tier, h.title, rndOf(r));
+    note("The pack's cards are in your collection.");
+    r.queue.unshift(pack);
+  } else if (what.heal && full) {
+    if (full.heal.sold) return "Already sold.";
+    if (r.life >= r.maxLife) return "You're at full life.";
+    if (r.gold < full.heal.price) return `You need ${full.heal.price} gold.`;
+    const before = r.life;
+    r.gold -= full.heal.price; full.heal.sold = true; r.life = Math.min(r.maxLife, r.life + full.heal.life);
+    note(`You're back up to ${r.life} life.`);
+    tell(r, `Bought a remedy: ${r.life - before} life.`);
+  } else if (what.sell && full) {
+    if (full.sell.left < 1) return "That's all the keeper buys.";
+    r.queue.unshift({ kind: "pickCollection", purpose: "sell", count: full.sell.left, title: "Sell cards your deck doesn't use", goldEach: full.sell.each, spare: true });
+  } else if (what.reroll && full) {
+    if (r.gold < full.reroll) return `You need ${full.reroll} gold.`;
+    r.gold -= full.reroll; full.reroll *= 2;
+    h.cards = shopCards(r, rndOf(r), h.cards.map((c) => c.name));
+    note("Six other cards from under the counter.");
+  } else if (what.removal && h.removal != null) {
+    if (r.gold < h.removal) return `You need ${h.removal} gold.`;
+    const price = h.removal;
+    r.queue.unshift({ kind: "pickCollection", purpose: "remove", count: 1, title: "Choose a card to get rid of", goldEach: 0, price });
+  }
+  save();
+  return null;
+}
+export function leaveShop(r: Run) { if (head(r)?.kind === "shop") done(r); }
+
+export function choosePlane(r: Run, id: string) {
+  const h = head(r);
+  if (h?.kind !== "planeSelect" || !h.destinations.includes(id)) return;
+  r.queue.shift();
+  r.planeId = id; r.planeNo++; r.visited.push(id); r.step = 0; r.trail = [];
+  tell(r, `Planeswalked to ${planeOf(r).name}.`);
+  enterStep(r);
+  settle(r);
+}
+
+// ---- events --------------------------------------------------------------------------------------------------------
+export const eventOf = (r: Run): GameEvent | null => (r.node.kind === "event" && r.node.eventId ? planeOf(r).events.find((e) => e.id === r.node.eventId) ?? null : null);
+
+export function eventCtx(r: Run): EventCtx {
+  const rnd = rndOf(r), p = planeOf(r);
+  const deck = deckOf(r);
+  const deckColors: Record<string, number> = { W: 0, U: 0, B: 0, R: 0, G: 0 };
+  for (const [n, k] of deck) for (const c of cardInfo(n)?.colors ?? []) deckColors[c] += k;
+  const later: Pending[] = [];
+  const ctx: EventCtx & { later: Pending[]; stage?: string } = {
+    later, rnd, life: r.life, maxLife: r.maxLife, gold: r.gold, collection: collectionOf(r), deck, relics: r.relics, curses: r.curses, deckColors,
+    gainGold: (n) => { r.gold = Math.max(0, r.gold + n); if (n > 0) r.stats.gold += n; },
+    loseLife: (n) => { r.life = Math.max(1, r.life - n); },
+    heal: (n) => { r.life = Math.min(r.maxLife, r.life + n); },
+    addCards: (names) => addCards(r, names),
+    offerCards: (o) => {
+      const share = o.from === "plane" ? 1 : o.from === "band" ? 0 : 0.5;
+      const offer = offerCards({ plane: p, planeNo: r.planeNo, collection: collectionOf(r), deck, count: o.count, power: o.power, planeShare: share, filter: o.filter }, rnd);
+      if (offer.length) later.push({ kind: "reward", title: o.title, gold: 0, offer, pick: o.pick ?? 1, from: r.node.eventId ?? "", style: "event" });
+    },
+    pickFromCollection: (o) => later.push({ kind: "pickCollection", purpose: o.purpose, count: o.count, title: o.title, goldEach: o.goldEach ?? 0, only: o.only, mandatory: o.mandatory }),
+    openBooster: (tier, title) => {
+      later.push(foundPack(r, tier, title, rnd));
+    },
+    nextStage: (id) => { ctx.stage = id; },
+    gainMaxLife: (n) => { r.maxLife += n; r.life += n; },
+    openShop: (o) => {
+      const cards = offerCards({ plane: p, planeNo: r.planeNo, collection: collectionOf(r), deck, count: o.cards, power: o.power, planeShare: 0.6 }, rnd).map((name) => ({ name, price: priceOf(name), sold: false }));
+      const rl = o.relic ? pickOne(p.relicPool.filter((x) => !r.relics.includes(x.id)), rnd) : undefined;
+      later.push({ kind: "shop", title: o.title, cards, relics: rl ? [{ id: rl.id, price: relicPrice(rl.rarity), sold: false }] : [], removal: o.removal });
+    },
+    gainRelic: (id) => {
+      const rl = id ? relicById(id) : pickOne(p.relicPool.filter((x) => !r.relics.includes(x.id)), rnd);
+      if (!rl) return null;
+      return gainRelic(r, rl.id)?.name ?? null;
+    },
+    addCurse: (id) => { r.curses.push(id); tell(r, `Cursed: ${relicById(id)?.name}.`); },
+    removeCurse: () => { const id = r.curses.shift(); return id ? relicById(id)?.name ?? id : null; },
+    fight: (enemyId, reward, lifeDelta = 0) => {
+      const e = enemyById(enemyId);
+      if (e) { r.fight = fightPlan(r, e, { reward, lifeDelta, fromEvent: true, elite: false }); r.seen.push(e.id); }
+    },
+    cardsWhere: (filter) => poolOf(p, "plane").filter(filter),
+  };
+  return ctx;
+}
+
+/** Choices the player sees for the current event, with why each one is blocked (if it is). */
+export function eventChoices(r: Run) {
+  const ev = eventOf(r);
+  if (!ev || r.node.done) return [];
+  const ctx = eventCtx(r);
+  return ev.choices.filter((c) => !c.showIf || c.showIf(ctx)).map((c) => ({ id: c.id, label: c.label, detail: c.detail, blocked: c.blocked?.(ctx) ?? null }));
+}
+
+export function chooseEvent(r: Run, choiceId: string) {
+  const ev = eventOf(r);
+  if (!ev || r.node.done) return;
+  const ctx = eventCtx(r) as EventCtx & { later: Pending[]; stage?: string };
+  const c = ev.choices.find((x) => x.id === choiceId);
+  if (!c || (c.showIf && !c.showIf(ctx)) || c.blocked?.(ctx)) return;
+  const text = c.run(ctx);
+  tell(r, `${ev.title}: ${c.label.toLowerCase()}.`);
+  if (ev.slots.length) r.trail[r.step] = ev.title; // (a later stage keeps the event's first title on the path)
+  r.queue.push({ kind: "text", title: ev.title, text }, ...ctx.later);
+  if (ctx.stage) r.node.eventId = ctx.stage; // the event goes on once what's waiting is done
+  else r.node.done = true;
+  settle(r);
+}
+
+// ---- checks for the UI -------------------------------------------------------------------------------------------
+export const deckSizeOk = (r: Run) => total(deckOf(r)) >= DECK_RULES.minDeck;
+export const stepsOf = (r: Run) => planeOf(r).steps;

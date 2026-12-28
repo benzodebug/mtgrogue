@@ -1,0 +1,209 @@
+// The data model of the multiverse campaign. A plane is pure data: its enemies, events, relics, card pool and
+// modifier. The run engine (run.ts) only knows the step kinds below, so a new plane is a new data file plus an entry
+// in planes/index.ts; nothing in the engine is plane-specific.
+import type { Decklist } from "../decks.ts";
+import type { Relic } from "../relics.ts";
+
+export type Tier = "common" | "elite" | "boss";
+
+/**
+ * What a won fight gives, by name of the plane's reward pools (Plane.rewards): gold, a booster pack opened into the
+ * collection, a curated pick (one of three), a guaranteed relic. Bosses give their card pick and relic in the
+ * plane's "bossReward" step instead.
+ */
+export interface RewardConfig {
+  gold: [number, number];
+  pack?: "normal" | "elite";
+  curated?: "normal" | "elite" | "rare";
+  relic?: "elite";
+}
+
+export type Rarity = "C" | "U" | "R" | "M";
+
+/** A booster: slots of cards, each slot a rarity drawn by weight (e.g. { R: .6, M: .15, U: .25 }). */
+export interface PackConfig {
+  name: string;
+  /** The wrapper's picture (an art crop) and a short line printed on it. */
+  art: { name: string; set: string };
+  blurb: string;
+  slots: { count: number; rarity: Partial<Record<Rarity, number>> }[];
+}
+
+/** A curated pick: stronger or more interesting cards than a booster, three different options. */
+export interface CuratedConfig {
+  title: string;
+  count: number;
+  /** Power range (cards.ts powerOf 1-10, raised by one per plane cleared). */
+  power: [number, number];
+  rarities: Rarity[];
+  /** Hand-picked cards of the plane are this many times more likely (they're the plane's standouts). */
+  highlightWeight: number;
+}
+
+/** A boss's card pick: its own cards first, then rares that fit its themes, all in the player's colours. */
+export interface BossCards {
+  cards: string[];
+  types: string[];
+  /** Rules-text patterns (regular expressions, lower case). */
+  mechanics: string[];
+}
+
+/** Everything a plane's rewards draw on. Pools are all built from the card data, so a card can't be invalid. */
+export interface PlaneRewards {
+  /** Creature types and rules-text patterns (regular expressions, lower case) that make a card fit the plane. */
+  types: string[];
+  mechanics: string[];
+  /** How much more likely a fitting card is (1 = no preference). */
+  themeWeight: number;
+  packs: { normal: PackConfig; elite: PackConfig };
+  curated: { normal: CuratedConfig; elite: CuratedConfig; rare: CuratedConfig };
+  /** The plane's standout cards (curated picks favour them). */
+  highlights: string[];
+  /** Per boss id. */
+  boss: Record<string, BossCards>;
+  /** Elite victories always give one of these; bosses one of theirs (per boss id). Events and shops use relicPool. */
+  eliteRelics: Relic[];
+  bossRelics: Record<string, Relic[]>;
+}
+
+/** A battlefield backdrop: card art (any set Scryfall knows) plus a tint and fog strength. */
+export interface Environment { name: string; art: { name: string; set: string }; tint: string; fog: number }
+
+export interface Enemy {
+  id: string;
+  name: string;
+  /** A few words under the name. */
+  title: string;
+  planeId: string;
+  tier: Tier;
+  archetype: string;
+  /** What the encounter screen says. */
+  blurb: string;
+  /** A card whose art is the portrait (any set Scryfall knows). */
+  portrait: { name: string; set: string };
+  /** Colours of the deck, "B" or "BR". */
+  colors: string;
+  /** 1 (very easy) … 5 (a boss). */
+  difficulty: number;
+  life: number;
+  deck: Decklist;
+  /** A seat ability: works like a relic on the enemy's side (a boss's phase, an elite's tribal engine). */
+  signature?: Relic;  /** Boss curses: relic-like effects against the player. */
+  curses?: Relic[];
+  reward: RewardConfig;
+  /** Where its duel is fought (an environment id of the plane; default the plane's first). */
+  environment?: string;
+}
+
+/** The plane's shop (step "shop"): who keeps it and which relics can be on the shelf. Stock and prices: SHOP in run.ts. */
+export interface PlaneShop {
+  title: string;
+  art: { name: string; set: string };
+  greeting: string;
+  /** What the keeper sells against wounds. */
+  remedy: { name: string; text: string };
+  relics: Relic[];
+}
+
+/** A plane's run of steps. "choice" = normal or elite; "next" = choose the next plane. */
+export type StepKind = "fight" | "event" | "choice" | "shop" | "boss" | "bossReward" | "next";
+
+export interface Plane {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  themes: string[];
+  /** Backdrop art for the plane screen. */
+  art: { name: string; set: string };
+  /** Set codes of the plane's own cards (its flavour in rewards, shops and events). */
+  cardSets: string[];
+  /** The progression band this plane draws general rewards from (progression.ts). */
+  band: number;
+  steps: StepKind[];
+  commonEnemies: Enemy[];
+  eliteEnemies: Enemy[];
+  bosses: Enemy[];
+  events: GameEvent[];
+  /** Ordinary relics (events, shops). Elite and boss relics are in rewards. */
+  relicPool: Relic[];
+  rewards: PlaneRewards;
+  shop: PlaneShop;
+  /** Battlefield backdrops (id -> environment); enemies name theirs. */
+  environments: Record<string, Environment>;
+  /** UI accents of the plane (CSS colours): the blood-red of Innistrad, say. */
+  accent: string;
+  /** The plane's ambience: public/sounds/ambient-<name>.mp3, a seamless loop (scripts/build-sounds.py). */
+  ambient?: string;
+  /** On both sides of every duel on this plane. */
+  modifier: Relic;
+  /** The first fight of the plane is eased: less life and its strongest cards swapped for lands. */
+  firstFight: { lifeDelta: number; cutCards: number };
+}
+
+// ---- events ------------------------------------------------------------------------------------------------------
+export type EventCategory = "exploration" | "character" | "treasure" | "card" | "upgrade" | "removal" | "healing" | "shop" | "risk" | "sacrifice" | "special";
+
+export interface GameEvent {
+  id: string;
+  planeId: string;
+  category: EventCategory;
+  /** Which event slots of the plane it can appear in (1 = after the first fight, 2 = before the boss); none for a
+   *  later stage of another event (EventCtx.nextStage). */
+  slots: (1 | 2)[];
+  title: string;
+  art: { name: string; set: string };
+  text: string;
+  choices: EventChoice[];
+}
+
+export interface EventChoice {
+  id: string;
+  label: string;
+  /** What it costs or gives, shown under the label. */
+  detail: string;
+  /** Shown only when this holds (conditional options: your deck, collection or relics). */
+  showIf?: (ctx: EventCtx) => boolean;
+  /** Why it can't be chosen now (not enough gold…), or null. */
+  blocked?: (ctx: EventCtx) => string | null;
+  /** Do it: change the run through ctx, return what the player reads. */
+  run: (ctx: EventCtx) => string;
+}
+
+/** What an event can do to the run (run.ts implements it). */
+export interface EventCtx {
+  rnd: () => number;
+  life: number;
+  maxLife: number;
+  gold: number;
+  /** Cards owned (name -> copies) and in the deck. */
+  collection: Map<string, number>;
+  deck: Map<string, number>;
+  relics: string[];
+  curses: string[];
+  /** Non-land cards of the deck in each colour. */
+  deckColors: Record<string, number>;
+  gainGold(n: number): void;
+  loseLife(n: number): void;
+  heal(n: number): void;
+  addCards(names: string[]): void;
+  /** Offer cards to pick from (a reward screen after the event). */
+  offerCards(o: { from: "plane" | "band" | "both"; count: number; pick?: number; power: [number, number]; filter?: (name: string) => boolean; title: string }): void;
+  /** Let the player choose cards from their collection (to remove, sell, copy or trade up). */
+  pickFromCollection(o: { purpose: "remove" | "sell" | "duplicate" | "upgrade"; count: number; title: string; goldEach?: number; only?: "creature"; mandatory?: boolean }): void;
+  /** A booster of the plane, opened on its own screen (its cards join the collection). */
+  openBooster(tier: "normal" | "elite", title: string): void;
+  /** The event goes on: this event comes next instead of the plane's next step. */
+  nextStage(eventId: string): void;
+  /** More maximum life for the rest of the run (and that much life). */
+  gainMaxLife(n: number): void;
+  /** A shop: cards, maybe a relic, maybe card removal. */
+  openShop(o: { cards: number; power: [number, number]; relic: boolean; removal: number | null; title: string }): void;
+  gainRelic(id?: string): string | null;
+  addCurse(id: string): void;
+  removeCurse(): string | null;
+  /** An extra duel from the event (win: the reward; lose: the run ends). */
+  fight(enemyId: string, reward: RewardConfig, lifeDelta?: number): void;
+  /** Cards of the plane pool or band that pass a filter. */
+  cardsWhere(filter: (name: string) => boolean): string[];
+}

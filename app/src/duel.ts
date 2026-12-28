@@ -1,0 +1,385 @@
+// The duel layer: owns the Forge engine, keeps the latest game view and pending prompt, builds a readable log from
+// state snapshots (the engine package has no log of its own), and measures timings for the duel test.
+import { createForgeEngine, VERSION, type ForgeEngine } from "@manabrew/forge-wasm";
+import type { GameViewDto, Prompt, PromptOutput, DisplayEvent, CardDto, CardView, ZoneKind } from "@manabrew/protocol";
+import { toForgeDeck, type Decklist } from "./decks.ts";
+import { relicSetup, startingLifeOf, isSeatCard, type Loadout } from "./relics.ts";
+export interface LogEntry {
+  text: string;
+  who?: "me" | "them" | "sys";
+  turnHeader?: boolean;
+}
+
+export interface Timings {
+  engineReadyMs?: number;
+  gameStartMs?: number;
+  lastAiTurnMs?: number;
+  longestAiTurnMs?: number;
+}
+
+export interface DuelEvents {
+  onChange(): void;
+  /** A new snapshot is about to be shown (the page still shows prev): for animations (fx.ts). */
+  onView?(prev: GameViewDto, next: GameViewDto): void;
+  onLog(entries: LogEntry[]): void;
+  onError(message: string): void;
+  /** How long the animations on screen still need (ms): the next thing waits for them. */
+  busyMs?(): number;
+}
+
+/** Pauses (ms at speed 1) after each kind of AI action, so a human can follow its turn. */
+// These are reading times only. Animations bring their own length (busyMs), so nothing is cut off or waits for nothing.
+export const PACE = { cast: 1400, resolve: 500, land: 550, attack: 900, block: 900, dies: 500, life: 500, mine: 200, combat: 500, combatMine: 350 };
+/** The AI never moves from one step to the next faster than this (any speed except Instant). */
+export const PHASE_MIN_MS = 400;
+
+type Visible = Extract<CardView, { visibility: "visible" }>;
+export const isVisible = (c: CardView): c is Visible => c.visibility === "visible";
+
+/** The id a prompt must be answered with (the README calls it `id`, the wire type `promptId`). */
+export function promptIdOf(p: Prompt): number {
+  const raw = (p as any).id ?? (p as any).promptId;
+  return Number(raw);
+}
+
+export class Duel {
+  engine: ForgeEngine | null = null;
+  view: GameViewDto | null = null;
+  prompt: Prompt | null = null;
+  timings: Timings = {};
+  version = VERSION;
+  private aiTurnStart: number | null = null;
+  private rawActive: string | null = null;
+  private events: DuelEvents;
+  /** Multiplies every pause; 0 shows everything at once. */
+  speed = 1;
+  // Snapshots and prompts from the engine wait here and are shown one by one, with pauses after AI actions.
+  private queue: ({ view: GameViewDto } | { prompt: Prompt })[] = [];
+  private timer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(events: DuelEvents) {
+    this.events = events;
+  }
+
+  get me() {
+    return this.view?.players.find((p) => p.isHuman) ?? null;
+  }
+  get opponent() {
+    return this.view?.players.find((p) => !p.isHuman) ?? null;
+  }
+
+  async boot() {
+    const t0 = performance.now();
+    this.engine = await createForgeEngine({
+      onState: (state) => {
+        const v = state.gameView;
+        if (v.activePlayerId !== this.rawActive) { this.rawActive = v.activePlayerId; this.turnChanged(v); } // real engine time
+        this.queue.push({ view: v });
+        this.pump();
+      },
+      onPrompt: (prompt) => {
+        this.queue.push({ prompt });
+        this.pump();
+      },
+      onDisplay: (event) => this.handleDisplay(event),
+      onError: (error) => this.events.onError((error as any)?.message ?? String(error)),
+    });
+    this.timings.engineReadyMs = performance.now() - t0;
+  }
+
+  /** Shows queued snapshots/prompts in order, waiting after each snapshot that holds an AI action. */
+  private pump() {
+    if (this.timer) return;
+    while (this.queue.length) {
+      const item = this.queue.shift()!;
+      if ("prompt" in item) {
+        this.prompt = realChoices(item.prompt);
+        this.events.onChange();
+        continue;
+      }
+      const pause = this.handleView(item.view);
+      // no pause once the game is over or when the next thing is our own decision anyway
+      if (pause > 0 && !item.view.gameOver) {
+        this.timer = setTimeout(() => { this.timer = null; this.pump(); }, pause);
+        return;
+      }
+    }
+  }
+
+  private clearQueue() {
+    this.queue = [];
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  }
+
+  /** The loadouts of the running duel (life + relics), for the UI. */
+  loadouts: { me: Loadout; ai: Loadout } | null = null;
+
+  async start(deck: Decklist, opponentDeck: Decklist, me: Loadout = { baseLife: 20, relics: [] }, ai: Loadout = { baseLife: 20, relics: [] }) {
+    if (!this.engine) await this.boot();
+    this.clearQueue();
+    this.rawActive = null;
+    this.aiTurnStart = null;
+    this.view = null;
+    this.prompt = null;
+    this.loadouts = { me, ai };
+    this.lifeSet.clear();
+    const t0 = performance.now();
+    // Relics ride in the command zone of a Commander-variant game (see relics.ts), with seat cards for the real life.
+    const setup = relicSetup(me, ai);
+    const myDeck = { ...toForgeDeck(deck), format: "commander", commanders: setup.myCommanders };
+    const aiDeck = { ...toForgeDeck(opponentDeck), format: "commander", commanders: setup.aiCommanders };
+    const forgeAssets = (await this.engine!.buildAssets([myDeck, aiDeck])) + setup.frames;
+    await this.engine!.startGame({ deck: myDeck, opponentDecks: [aiDeck], startingLife: 20, forgeAssets });
+    this.timings.gameStartMs = performance.now() - t0;
+    const relicNote = me.relics.length ? ` Your relics: ${me.relics.map((r) => r.name).join(", ")}.` : "";
+    this.events.onLog([{ text: `Duel started: ${deck.name} (${startingLifeOf(me)} life) vs ${opponentDeck.name} (${startingLifeOf(ai)} life).${relicNote}`, who: "sys" }]);
+  }
+
+  respond(action: PromptOutput) {
+    if (!this.engine || !this.prompt) return;
+    const id = promptIdOf(this.prompt);
+    this.prompt = null;
+    try {
+      this.engine.respond(id, action);
+    } catch (e) {
+      this.events.onError((e as Error).message);
+    }
+    this.events.onChange();
+  }
+
+  concede() {
+    try {
+      this.engine?.directive({ type: "concede" });
+    } catch (e) {
+      this.events.onError((e as Error).message);
+    }
+  }
+
+  /** A fresh engine for a new game (a running Forge game can only be stopped by ending its worker). */
+  async restart(deck: Decklist, opponentDeck: Decklist, me?: Loadout, ai?: Loadout) {
+    this.clearQueue();
+    this.engine?.dispose();
+    this.engine = null;
+    await this.start(deck, opponentDeck, me, ai);
+  }
+
+  /** The relics in a player's command zone (seat cards are hidden). */
+  relicCards(playerId: string | undefined): Visible[] {
+    return (this.zone(playerId, "command")?.cards ?? []).filter((c): c is Visible => isVisible(c) && !isSeatCard(c.identity.name));
+  }
+
+  card(id: string): Visible | null {
+    for (const z of this.view?.zones ?? []) for (const c of z.cards) if (c.id === id && isVisible(c)) return c;
+    for (const s of this.view?.stack ?? []) if (s.id === id) return null;
+    return null;
+  }
+
+  zone(ownerId: string | undefined, kind: ZoneKind) {
+    return this.view?.zones.find((z) => z.ownerId === ownerId && z.zone === kind) ?? null;
+  }
+
+  playerName(id: string | null | undefined) {
+    return this.view?.players.find((p) => p.id === id)?.name ?? "?";
+  }
+
+  private handleDisplay(_event: DisplayEvent) {
+    // turnChanged display events don't arrive reliably; AI turn time is measured from snapshots (turnChanged below).
+  }
+
+  /** How long the AI took over its turn: from it becoming active until the turn passes back to us. */
+  private turnChanged(v: GameViewDto) {
+    {
+      const mine = v.players.find((p) => p.id === v.activePlayerId)?.isHuman;
+      const now = performance.now();
+      if (mine && this.aiTurnStart != null) {
+        const ms = now - this.aiTurnStart;
+        this.timings.lastAiTurnMs = ms;
+        this.timings.longestAiTurnMs = Math.max(this.timings.longestAiTurnMs ?? 0, ms);
+        this.aiTurnStart = null;
+      } else if (mine === false) {
+        this.aiTurnStart = now;
+      }
+    }
+  }
+
+  /**
+   * Players whose real starting life is in place. The engine starts everyone at the Commander variant's 40 and the
+   * seat card sets the real number at the beginning of the game (relics.ts); with a start-of-game relic prompt
+   * (Seer's Lens, Surveyor's Stake) that can happen after turn 1 has begun, so this goes by the number, not the turn.
+   */
+  private lifeSet = new Set<string>();
+  lifeIsSet(playerId: string) { return this.lifeSet.has(playerId); }
+  /** The starting life a player's loadout gives. */
+  startingLife(playerId: string) {
+    const p = this.view?.players.find((x) => x.id === playerId), l = this.loadouts;
+    return l ? startingLifeOf(p?.isHuman ? l.me : l.ai) : 20;
+  }
+
+  /** Shows a snapshot; returns how long to pause after it (ms, speed applied). */
+  /** What the AI player is called (the opponent's name in a run); the engine's own name otherwise. */
+  aiName: string | null = null;
+
+  private handleView(next: GameViewDto): number {
+    const prev = this.view;
+    if (this.aiName) next = { ...next, players: next.players.map((p) => (p.isHuman ? p : { ...p, name: this.aiName! })) };
+    this.view = next;
+    const setBefore = new Set(this.lifeSet);
+    for (const p of next.players) if (!this.lifeSet.has(p.id) && p.life === this.startingLife(p.id)) this.lifeSet.add(p.id);
+    const entries = prev ? diffViews(prev, next, setBefore) : [];
+    const pace = prev ? paceFor(prev, next) : { ms: 0, aiStep: false };
+    let pause = pace.ms * this.speed;
+    if (pace.aiStep && this.speed > 0) pause = Math.max(pause, PHASE_MIN_MS);
+    if (next.gameOver && !prev?.gameOver) {
+      const winner = next.players.find((p) => p.id === next.winnerId);
+      entries.push({ text: winner ? (winner.isHuman ? "You win the duel!" : `${winner.name} wins the duel.`) : "The duel ended in a draw.", who: "sys" });
+    }
+    if (entries.length) this.events.onLog(entries);
+    if (prev) this.events.onView?.(prev, next);
+    this.events.onChange();
+    return Math.max(pause, this.events.busyMs?.() ?? 0);
+  }
+}
+
+// ---- pacing: how long to let a change sit on screen ---------------------------------------------------------------
+
+function paceFor(prev: GameViewDto, next: GameViewDto): { ms: number; aiStep: boolean } {
+  const human = new Set(next.players.filter((p) => p.isHuman).map((p) => p.id));
+  const ai = (id: string) => !human.has(id);
+  const b = where(next);
+  const a = where(prev);
+  let ms = 0;
+  const bump = (n: number) => { ms = Math.max(ms, n); };
+  // a new step (or turn) on the AI's turn: never faster than PHASE_MIN_MS
+  const aiStep = ai(next.activePlayerId) && (next.step !== prev.step || next.turn !== prev.turn);
+
+  // new things on the stack (once their costs are paid)
+  const before = new Set(prev.stack.filter((s) => !s.isCasting).map((s) => s.id));
+  for (const s of next.stack) {
+    if (before.has(s.id) || s.isCasting) continue;
+    bump(ai(s.controllerId) ? PACE.cast : PACE.mine);
+  }
+  // something left the stack (resolved or was countered)
+  const nowIds = new Set(next.stack.map((s) => s.id));
+  for (const s of prev.stack) if (!s.isCasting && !nowIds.has(s.id)) bump(ai(s.controllerId) ? PACE.resolve : PACE.mine);
+
+  for (const [id, now] of b) {
+    const was = a.get(id);
+    if (!was || was.zone === now.zone) continue;
+    if (now.zone === "battlefield" && was.zone === "hand" && isLand(now.card) && ai(now.owner)) bump(PACE.land);
+    if (was.zone === "battlefield" && now.zone !== "battlefield") bump(PACE.dies);
+  }
+  const attacking = (v: GameViewDto) => new Set(v.zones.flatMap((z) => z.cards.filter((c) => isVisible(c) && c.isAttacking).map((c) => c.id)));
+  const wasAtt = attacking(prev);
+  if ([...attacking(next)].some((id) => !wasAtt.has(id))) bump(ai(next.activePlayerId) ? PACE.attack : PACE.mine);
+  if ((next.combatAssignments?.length ?? 0) > (prev.combatAssignments?.length ?? 0) && !ai(next.activePlayerId)) bump(PACE.block);
+  // combat damage: time for the attackers' swings (fx.ts) before the game moves on
+  const dmg = (s: string) => s === "combatDamage" || s === "combatFirstStrikeDamage";
+  if (wasAtt.size && dmg(next.step) && next.step !== prev.step) bump(ai(next.activePlayerId) ? PACE.combat : PACE.combatMine);
+  for (const p of next.players) if (prev.players.find((q) => q.id === p.id)?.life !== p.life) bump(PACE.life);
+  return { ms, aiStep };
+}
+
+// ---- log from snapshots ----------------------------------------------------------------------------------------
+
+function where(view: GameViewDto) {
+  const map = new Map<string, { zone: ZoneKind; owner: string; card: CardView }>();
+  for (const z of view.zones) for (const c of z.cards) map.set(c.id, { zone: z.zone, owner: z.ownerId, card: c });
+  return map;
+}
+
+/**
+ * "A source of your choice" (Circles of Protection, Eye for an Eye): Forge lists its own headings ("--PERMANENTS:--")
+ * among the cards, and answering with one hangs the engine. They're taken out, and so are the hidden seat cards.
+ */
+function realChoices(p: Prompt): Prompt {
+  if (p.input.type !== "chooseCards") return p;
+  const cards = p.input.cards.filter((c) => !/^--.*--$/.test(c.identity.name) && !isSeatCard(c.identity.name));
+  return cards.length && cards.length < p.input.cards.length ? { ...p, input: { ...p.input, cards } } : p;
+}
+
+const nameOf = (c: CardView | undefined) => (c && isVisible(c) ? c.identity.name : "a card");
+const isLand = (c: CardView) => isVisible(c) && c.types.includes("Land");
+
+function diffViews(prev: GameViewDto, next: GameViewDto, lifeSet: Set<string>): LogEntry[] {
+  const out: LogEntry[] = [];
+  const human = new Set(next.players.filter((p) => p.isHuman).map((p) => p.id));
+  const who = (playerId: string) => (human.has(playerId) ? "me" : "them") as LogEntry["who"];
+  const pname = (id: string) => next.players.find((p) => p.id === id)?.name ?? "?";
+  /** "You play" / "Forge AI plays". */
+  const says = (id: string, verb: string) => `${pname(id)} ${human.has(id) ? verb : verb + "s"}`; // all our verbs take a plain -s
+
+  if (next.turn !== prev.turn) {
+    out.push({ text: `Turn ${next.turn}: ${pname(next.activePlayerId)}`, who: "sys", turnHeader: true });
+  }
+
+  // spells and abilities put on the stack
+  // (a spell sits on the stack with isCasting while its costs are paid; log it once that's done)
+  const before = new Set(prev.stack.filter((s) => !s.isCasting).map((s) => s.id));
+  for (const s of next.stack) {
+    if (before.has(s.id) || s.isCasting) continue;
+    // an ability's source is already on the battlefield; a spell's isn't
+    const onField = next.zones.some((z) => z.zone === "battlefield" && z.cards.some((c) => c.id === s.sourceId));
+    const verb = onField || (!s.isPermanentSpell && s.sourceAbilityText) ? "activate" : "cast";
+    const t = (s.text || "").replace(/^.*?\(\d+\) - /, ""); // Forge prefixes "Name (id) - "
+    const what = verb === "cast" ? s.identity.name : `${s.identity.name}${t ? `: ${t.length > 70 ? t.slice(0, 67) + "…" : t}` : ""}`;
+    out.push({ text: `${says(s.controllerId, verb)} ${what}`, who: who(s.controllerId) });
+  }
+
+  // cards changing zones
+  const a = where(prev);
+  const b = where(next);
+  for (const [id, now] of b) {
+    const was = a.get(id);
+    if (was && was.zone === now.zone) continue;
+    const owner = now.owner;
+    const n = nameOf(now.card);
+    // a card we couldn't see before came from a hidden zone: the hand if the hand shrank, else the library (a search)
+    const handCount = (v: GameViewDto) => v.zones.find((z) => z.ownerId === owner && z.zone === "hand")?.count ?? 0;
+    const fromHand = was ? was.zone === "hand" : handCount(next) < handCount(prev);
+    if (now.zone === "battlefield" && fromHand && isLand(now.card)) {
+      out.push({ text: `${says(owner, "play")} ${n}`, who: who(owner) });
+    } else if (now.zone === "battlefield" && !was && !fromHand && isLand(now.card)) {
+      out.push({ text: `${n} enters the battlefield from ${human.has(owner) ? "your" : pname(owner) + "'s"} library`, who: who(owner) });
+    } else if (now.zone === "battlefield" && was && was.zone !== "hand") {
+      out.push({ text: `${n} enters the battlefield (from ${was.zone})`, who: who(owner) });
+    } else if (now.zone === "graveyard" && was?.zone === "battlefield") {
+      out.push({ text: `${n} is put into ${human.has(owner) ? "your" : pname(owner) + "'s"} graveyard`, who: who(owner) });
+    } else if (now.zone === "graveyard" && was?.zone === "hand") {
+      out.push({ text: `${says(owner, "discard")} ${n}`, who: who(owner) });
+    } else if (now.zone === "exile") {
+      out.push({ text: `${n} is exiled`, who: who(owner) });
+    }
+  }
+
+  // life totals (not until a player's starting life is set: that change is the seat card, see relics.ts)
+  for (const p of next.players.filter((x) => lifeSet.has(x.id))) {
+    const old = prev.players.find((q) => q.id === p.id);
+    if (old && old.life !== p.life) {
+      const d = p.life - old.life;
+      out.push({ text: `${says(p.id, d < 0 ? "lose" : "gain")} ${Math.abs(d)} life (${p.life})`, who: who(p.id) });
+    }
+  }
+
+  // attackers declared
+  const attacking = (v: GameViewDto) =>
+    new Set(v.zones.flatMap((z) => z.cards.filter((c) => isVisible(c) && c.isAttacking).map((c) => c.id)));
+  const wasAtt = attacking(prev);
+  const newAtt = [...attacking(next)].filter((id) => !wasAtt.has(id));
+  if (newAtt.length) {
+    const names = newAtt.map((id) => nameOf(b.get(id)?.card)).join(", ");
+    out.push({ text: `${says(next.activePlayerId, "attack")} with ${names}`, who: who(next.activePlayerId) });
+  }
+
+  // blockers declared
+  const oldBlocks = new Set((prev.combatAssignments ?? []).map((x) => x.blockerId + ">" + x.attackerId));
+  for (const x of next.combatAssignments ?? []) {
+    if (oldBlocks.has(x.blockerId + ">" + x.attackerId)) continue;
+    const blocker = b.get(x.blockerId);
+    const ctrl = blocker && isVisible(blocker.card) ? blocker.card.controllerId : blocker?.owner ?? "";
+    out.push({ text: `${says(ctrl, "block")} ${nameOf(b.get(x.attackerId)?.card)} with ${nameOf(blocker?.card)}`, who: who(ctrl) });
+  }
+  return out;
+}
+
+export type { CardDto };

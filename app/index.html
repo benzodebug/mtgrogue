@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Roguewalker</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body data-screen="select">
+    <header class="topbar">
+      <div class="brand">Roguewalker <small>early build</small></div>
+      <div id="status" class="status">Loading the rules engine…</div>
+      <div class="top-actions">
+        <span class="toggle sound-ctl" title="Sound effects and the plane's ambience">
+          <button class="btn small" id="muteBtn" aria-label="Mute">🔊</button>
+          <input type="range" id="volume" min="0" max="100" step="5" aria-label="Volume" />
+          <label title="The plane's background ambience (wind over the moors)"><input type="checkbox" id="ambientOn" /> Ambience</label>
+        </span>
+        <details class="settings"><summary class="btn">⚙ Options</summary><div class="settings-box">
+        <label class="toggle" title="How long the AI's actions stay on screen">AI speed
+          <select id="speed"><option value="1.7">Slow</option><option value="1" selected>Normal</option><option value="0.45">Fast</option><option value="0">Instant</option></select></label>
+        <label class="toggle" title="Animations: Full, Reduced (nothing flies across the screen) or Off (the game plays the same)">Motion
+          <select id="motion"><option value="full">Full</option><option value="reduced">Reduced</option><option value="off">Off</option></select></label>
+        <label class="toggle" title="Pay mana costs automatically when you cast (turn off to tap lands yourself)"><input type="checkbox" id="autoPay" checked /> Auto-pay</label>
+        <label class="toggle" title="Skip priority stops where you can't do anything"><input type="checkbox" id="smartStops" checked /> Smart stops</label>
+        </div></details>
+        <button class="btn duel-only" id="menuBtn">Main menu</button>
+        <button class="btn duel-only" id="concedeBtn" disabled>Concede</button>
+        <button class="btn primary duel-only" id="newGameBtn" disabled>New duel</button>
+      </div>
+    </header>
+    <section id="select" class="select"></section>
+    <footer class="legal">Roguewalker is an unofficial fan project, free to play. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. Card data and pictures: <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a>. Rules engine: <a href="https://github.com/Card-Forge/forge" target="_blank" rel="noopener">Forge</a>. <a href="https://github.com/benzodebug/mtgrogue" target="_blank" rel="noopener">Source code</a></footer>
+    <section id="deckscreen" class="deckscreen"></section>
+    <section id="runscreen" class="runscreen"></section>
+    <main class="table">
+      <div class="arena" id="arena" aria-hidden="true"><div class="env"></div><div class="fog"></div><div class="side-light"></div><canvas></canvas></div>
+      <section class="board" id="board"></section>
+      <aside class="side">
+        <div class="preview" id="preview"><p class="hint">Hover a card to see it here.</p></div>
+        <div class="panel log"><h3>Game log</h3><ol id="log"></ol></div>
+      </aside>
+    </main>
+    <div id="modal" class="modal" hidden></div>
+    <div id="fx" class="fx"></div>
+    <div id="toast" class="toast" role="status"></div>
+    <script type="module" src="/src/boot.ts"></script>
+  </body>
+</html>

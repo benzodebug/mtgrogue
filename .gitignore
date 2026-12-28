@@ -1,0 +1,11 @@
+node_modules/
+dist/
+app/test/out/
+*.log
+
+# private working notes, kept on this computer only
+CLAUDE_MEMORY.md
+PLAN.md
+REFERENCE_ORIGINAL.md
+RELICS.md
+archive/

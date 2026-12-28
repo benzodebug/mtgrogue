@@ -1,0 +1,212 @@
+// Relics in the duel engine (proven by test/relic-spike.ts, 2026-12-27):
+// - Every relic is our own Forge card script, added to forge-wasm's asset bundle together with an edition that prints
+//   it (Forge only knows cards that are printed somewhere).
+// - The duel runs as Forge's Commander variant, and each player's relics are their "commanders", so they sit in the
+//   command zone from the start. Uncastable ("no cost") and not creatures, so commander rules never touch them.
+// - The Commander variant starts everyone at 40 life, so each player also gets a hidden seat card that sets the real
+//   starting life at the beginning of the game. Start-of-duel life bonuses from relics are added into that number,
+//   because two "at the beginning of the game" effects resolve in no fixed order.
+// Relic ideas live in RELICS.md; only the ones defined here are in the game.
+
+export interface Relic {
+  id: string;
+  name: string; // also the Forge card name: must be unique and not a real card's name (checked for RELICS.md)
+  rarity: "C" | "U" | "R" | "S"; // S = starter
+  text: string; // what the player reads
+  /** Where it comes from: an elite or a boss reward (shown on the reveal and the chip). */
+  tier?: "elite" | "boss";
+  /** Run effects (outside duels): the run's maximum life rises by this much when the relic is gained. */
+  maxLife?: number;
+  /** Extra starting life (folded into the seat card). */
+  startLife?: number;
+  /**
+   * Start-of-duel effects as Forge effect strings ("DB$ Scry | ScryNum$ 2 | Defined$ You"). They run, in relic order,
+   * on the seat card's start-of-game trigger right after it sets the starting life: a NewGame trigger on the relic
+   * card itself never fires (tested 2026-12-27), only the seat card's does.
+   */
+  setup?: string[];
+  /** Forge card-script lines for effects during the duel (static abilities, triggers…), without Name/ManaCost/Types. */
+  script?: string[];
+  /** Shops only sell it to a deck with 3+ cards whose type or text matches this (a regular expression, lower case). */
+  needs?: string;
+  /** A boss curse (works against the player), not a relic. */
+  curse?: boolean;
+  /** What kind of thing it is on the table: a relic (default), a plane's modifier, or an enemy's signature ability. */
+  kind?: "relic" | "plane" | "signature";
+  /** A word for the relic's icon on the table. */
+  glyph: string;
+}
+
+export const RELICS: Record<string, Relic> = {
+  hearthward_pendant: {
+    id: "hearthward_pendant",
+    name: "Hearthward Pendant",
+    rarity: "S",
+    text: "You start each duel with 3 extra life.",
+    startLife: 3,
+    glyph: "♥",
+  },
+  // Jace. "At the beginning of the game" triggers resolve after mulligans, before turn 1.
+  seers_lens: {
+    id: "seers_lens",
+    name: "Seer's Lens",
+    rarity: "S",
+    text: "After mulligans, scry 2 before your first turn.",
+    setup: ["DB$ Scry | ScryNum$ 2 | Defined$ You"],
+    glyph: "◎",
+  },
+  // Liliana.
+  spiteful_thorn: {
+    id: "spiteful_thorn",
+    name: "Spiteful Thorn",
+    rarity: "S",
+    text: "Whenever a creature you control dies, your opponent loses 1 life.",
+    script: [
+      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ TrigDrain | TriggerDescription$ Whenever a creature you control dies, your opponent loses 1 life.",
+      "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1",
+    ],
+    glyph: "✶",
+  },
+  // Chandra.
+  rusty_training_sword: {
+    id: "rusty_training_sword",
+    name: "Rusty Training Sword",
+    rarity: "S",
+    text: "Creatures you control with power 1 or less get +1/+0.",
+    script: [
+      "S:Mode$ Continuous | Affected$ Creature.YouCtrl+powerLE1 | AddPower$ 1 | EffectZone$ Command | Description$ Creatures you control with power 1 or less get +1/+0.",
+    ],
+    glyph: "†",
+  },
+  // Nissa (since 2026-12-28; Surveyor's Stake was too strong as a starter).
+  wurmroot_acorn: {
+    id: "wurmroot_acorn",
+    name: "Wurmroot Acorn",
+    rarity: "S",
+    text: "Creature spells you cast with mana value 5 or more cost {1} less.",
+    script: [
+      "S:Mode$ ReduceCost | ValidCard$ Creature.cmcGE5 | Type$ Spell | Activator$ You | Amount$ 1 | EffectZone$ Command | Description$ Creature spells you cast with mana value 5 or more cost {1} less.",
+    ],
+    glyph: "♣",
+  },
+  // Not a starter any more (too strong for one); kept for the shop as a rare.
+  surveyors_stake: {
+    id: "surveyors_stake",
+    name: "Surveyor's Stake",
+    rarity: "R",
+    text: "You start each duel with a basic land from your library on the battlefield.",
+    setup: ["DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic+YouOwn | ChangeNum$ 1"],
+    glyph: "▲",
+  },
+  // Shop relics that help any deck (RELICS.md).
+  sunrise_tonic: {
+    id: "sunrise_tonic",
+    name: "Sunrise Tonic",
+    rarity: "C",
+    text: "At the beginning of your upkeep, if you have 10 or less life, you gain 1 life.",
+    script: [
+      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | CheckSVar$ X | SVarCompare$ LE10 | Execute$ TrigGain | TriggerDescription$ At the beginning of your upkeep, if you have 10 or less life, you gain 1 life.",
+      "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1",
+      "SVar:X:Count$YourLifeTotal",
+    ],
+    glyph: "☀",
+  },
+  watchtower_bell: {
+    id: "watchtower_bell",
+    name: "Watchtower Bell",
+    rarity: "C",
+    text: "Creatures you control get +0/+1 while blocking.",
+    script: ["S:Mode$ Continuous | Affected$ Creature.blocking+YouCtrl | AddToughness$ 1 | EffectZone$ Command | Description$ Creatures you control get +0/+1 while blocking."],
+    glyph: "♜",
+  },
+  empty_hand_idol: {
+    id: "empty_hand_idol",
+    name: "Empty-Hand Idol",
+    rarity: "U",
+    text: "At the beginning of your upkeep, if you have no cards in hand, draw a card.",
+    script: [
+      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | CheckSVar$ X | SVarCompare$ EQ0 | Execute$ TrigDraw | TriggerDescription$ At the beginning of your upkeep, if you have no cards in hand, draw a card.",
+      "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1",
+      "SVar:X:Count$InYourHand",
+    ],
+    glyph: "✋",
+  },
+};
+
+// Boss curses (PLAN T14, §4.3): built like relics, but they sit on the boss's seat and work against the player.
+// Only the ones in use are defined here.
+export const CURSES: Record<string, Relic> = {
+  mires_patience: {
+    id: "mires_patience",
+    name: "Mire's Patience",
+    rarity: "C",
+    curse: true,
+    text: "Curse: at the beginning of the boss's upkeep, the boss gains 1 life.",
+    script: [
+      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ TrigGain | TriggerDescription$ At the beginning of your upkeep, you gain 1 life.",
+      "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1",
+    ],
+    glyph: "☠",
+  },
+};
+
+const SEAT_NAMES =["Roguewalker Seat of the Wanderer", "Roguewalker Seat of the Rival"]; // [you, the AI]
+export const isSeatCard = (name: string) => SEAT_NAMES.includes(name);
+// Planes bring their own relics, curses, modifiers and enemy signatures (planes/*.ts); they register here so the
+// table and the run can find any of them by id or name.
+const REGISTRY = new Map<string, Relic>();
+export function registerRelics(list: Relic[]) { for (const r of list) REGISTRY.set(r.id, r); }
+registerRelics([...Object.values(RELICS), ...Object.values(CURSES)]);
+export const relicById = (id: string) => REGISTRY.get(id) ?? null;
+export const relicByName = (name: string) => [...REGISTRY.values()].find((r) => r.name === name) ?? null;
+/** Relics and curses named in a text (for previews: an event choice that gives one shows it). */
+export const relicsIn = (text: string) => [...REGISTRY.values()].filter((r) => r.kind !== "signature" && r.kind !== "plane" && text.includes(r.name));
+
+// Forge finds a card's script by a file name made from the card name: apostrophes dropped (Seer's -> seers), other
+// non-alphanumerics become "_". A wrong file name makes Forge call the relic unsupported and remove it from the deck.
+const fileOf = (name: string) => {
+  const base = name.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, "_");
+  return `res/cardsfolder/${base[0]}/${base}.txt`;
+};
+const frame = (path: string, body: string) => `${path}\0${body}\0`;
+
+function relicScript(r: Relic) {
+  return ["Name:" + r.name, "ManaCost:no cost", "Types:Artifact", ...(r.script ?? []), "Oracle:" + r.text].join("\n");
+}
+function seatScript(name: string, life: number, relics: Relic[]) {
+  const steps = [`DB$ SetLife | Defined$ You | LifeAmount$ ${life}`, ...relics.flatMap((r) => r.setup ?? [])];
+  const svar = (n: number) => (n === 0 ? "TrigLife" : `RWSetup${n}`);
+  return [
+    "Name:" + name, "ManaCost:no cost", "Types:Artifact",
+    `T:Mode$ NewGame | TriggerZones$ Command | Execute$ TrigLife | Static$ True | TriggerDescription$ Your starting life is ${life}.`,
+    ...steps.map((s, n) => `SVar:${svar(n)}:${s}${n + 1 < steps.length ? ` | SubAbility$ ${svar(n + 1)}` : ""}`),
+    `Oracle:Your starting life is ${life}.`,
+  ].join("\n");
+}
+
+export interface Loadout {
+  baseLife: number;
+  relics: Relic[];}
+
+/** What a player starts with once relics are applied. */
+export const startingLifeOf = (l: Loadout) => Math.max(1, l.baseLife + l.relics.reduce((n, r) => n + (r.startLife ?? 0), 0));
+
+/**
+ * The command-zone cards for both seats, and the asset frames (scripts + an edition) to append to the engine's bundle.
+ */
+export function relicSetup(me: Loadout, ai: Loadout) {
+  const seats = [
+    { seat: SEAT_NAMES[0], life: startingLifeOf(me), relics: me.relics },
+    { seat: SEAT_NAMES[1], life: startingLifeOf(ai), relics: ai.relics },
+  ];
+  const all = [...new Map([...me.relics, ...ai.relics].map((r) => [r.id, r])).values()];
+  const printed = [...SEAT_NAMES, ...all.map((r) => r.name)];
+  const edition = ["[metadata]", "Code=RWR", "Date=2026-12-27", "Name=Roguewalker Relics", "Type=Other", "", "[cards]",
+    ...printed.map((n, i) => `${i + 1} S ${n}`)].join("\n");
+  const frames =
+    seats.map((s) => frame(fileOf(s.seat), seatScript(s.seat, s.life, s.relics))).join("") +
+    all.map((r) => frame(fileOf(r.name), relicScript(r))).join("") +
+    frame("res/editions/Roguewalker Relics.txt", edition);
+  const commanders = seats.map((s) => [s.seat, ...s.relics.map((r) => r.name)].map((name) => ({ identity: { name }, count: 1 })));
+  return { frames, myCommanders: commanders[0], aiCommanders: commanders[1] };
+}

@@ -1,0 +1,38 @@
+// Builds a plane's ambience from real recordings (CC0, ../../sound-src/SOURCES.md) with ffmpeg alone: a seamless stereo
+// loop, public/sounds/ambient-<name>.mp3. (Innistrad's is made by build-sounds.py, which needs Python.)
+// Run (from app/): node scripts/build-ambience.mjs <path to ffmpeg.exe> [name]
+import { spawnSync } from "node:child_process";
+import path from "node:path";
+
+const [FF = "ffmpeg", only] = process.argv.slice(2);
+const SRC = path.resolve("../sound-src"), OUT = path.resolve("public/sounds");
+const SECS = 72, FADE = 6; // loop length, and how long its end flows into its start
+/** level: the whole loop's gain (dB; aim for about -25 LUFS). Layers: file, gain (dB), start (s) in the left and the right ear, filters. */
+const AMBIENT = {
+  // open sky: a high, thin wind over the cliffs (Innistrad's is a low, dark one)
+  zendikar: { level: 10, layers: [
+    ["storm_arwen_2022.flac", 0, [82, 90], "highpass=f=260,lowpass=f=4200,dynaudnorm=f=2000:g=31:p=0.2:m=8"],
+  ] },
+};
+
+for (const [name, a] of Object.entries(AMBIENT)) {
+  if (only && only !== name) continue;
+  const args = ["-v", "error", "-y"], parts = [], ears = [[], []];
+  let i = 0;
+  for (const [file, gain, starts, filters] of a.layers) for (const ear of [0, 1]) {
+    args.push("-i", path.join(SRC, file));
+    parts.push(`[${i}:a]aresample=44100,aformat=channel_layouts=mono,atrim=start=${starts[ear]},asetpts=N/SR/TB,${filters},atrim=duration=${SECS + FADE},volume=${gain}dB[l${i}]`);
+    ears[ear].push(`[l${i}]`);
+    i++;
+  }
+  ears.forEach((ls, e) => parts.push(`${ls.join("")}amix=inputs=${ls.length}:normalize=0:duration=shortest[e${e}]`));
+  // stereo; its last FADE seconds are laid over the start, so the loop has no seam
+  parts.push(`[e0][e1]join=inputs=2:channel_layout=stereo,asplit[x][y]`,
+    `[x]atrim=duration=${SECS},afade=t=in:d=${FADE}:curve=qsin[body]`,
+    `[y]atrim=start=${SECS},asetpts=N/SR/TB,afade=t=out:d=${FADE}:curve=qsin,apad=whole_dur=${SECS}[tail]`,
+    `[body][tail]amix=inputs=2:normalize=0,volume=${a.level}dB[o]`);
+  const out = path.join(OUT, `ambient-${name}.mp3`);
+  const r = spawnSync(FF, [...args, "-filter_complex", parts.join(";"), "-map", "[o]", "-c:a", "libmp3lame", "-b:a", "96k", out], { encoding: "utf8" });
+  if (r.status) { console.error(r.stderr); process.exit(1); }
+  console.log("made", out);
+}
