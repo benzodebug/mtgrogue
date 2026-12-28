@@ -173,12 +173,14 @@ const frame = (path: string, body: string) => `${path}\0${body}\0`;
 function relicScript(r: Relic) {
   return ["Name:" + r.name, "ManaCost:no cost", "Types:Artifact", ...(r.script ?? []), "Oracle:" + r.text].join("\n");
 }
-function seatScript(name: string, life: number, relics: Relic[]) {
+function seatScript(name: string, life: number, relics: Relic[], healTo?: number) {
   const steps = [`DB$ SetLife | Defined$ You | LifeAmount$ ${life}`, ...relics.flatMap((r) => r.setup ?? [])];
   const svar = (n: number) => (n === 0 ? "TrigLife" : `RWSetup${n}`);
   return [
     "Name:" + name, "ManaCost:no cost", "Types:Artifact",
     `T:Mode$ NewGame | TriggerZones$ Command | Execute$ TrigLife | Static$ True | TriggerDescription$ Your starting life is ${life}.`,
+    // playtesting only: the "Heal to full" button uses this ability (duel.ts healToFull)
+    ...(healTo ? [`A:AB$ SetLife | Cost$ 0 | ActivationZone$ Command | Defined$ You | LifeAmount$ ${healTo} | SpellDescription$ Your life total becomes ${healTo}.`] : []),
     ...steps.map((s, n) => `SVar:${svar(n)}:${s}${n + 1 < steps.length ? ` | SubAbility$ ${svar(n + 1)}` : ""}`),
     `Oracle:Your starting life is ${life}.`,
   ].join("\n");
@@ -186,7 +188,10 @@ function seatScript(name: string, life: number, relics: Relic[]) {
 
 export interface Loadout {
   baseLife: number;
-  relics: Relic[];}
+  relics: Relic[];
+  /** Playtesting: the life the "Heal to full" button heals to (left out: the button can't work in this duel). */
+  healTo?: number;
+}
 
 /** What a player starts with once relics are applied. */
 export const startingLifeOf = (l: Loadout) => Math.max(1, l.baseLife + l.relics.reduce((n, r) => n + (r.startLife ?? 0), 0));
@@ -196,15 +201,15 @@ export const startingLifeOf = (l: Loadout) => Math.max(1, l.baseLife + l.relics.
  */
 export function relicSetup(me: Loadout, ai: Loadout) {
   const seats = [
-    { seat: SEAT_NAMES[0], life: startingLifeOf(me), relics: me.relics },
-    { seat: SEAT_NAMES[1], life: startingLifeOf(ai), relics: ai.relics },
+    { seat: SEAT_NAMES[0], life: startingLifeOf(me), relics: me.relics, healTo: me.healTo },
+    { seat: SEAT_NAMES[1], life: startingLifeOf(ai), relics: ai.relics, healTo: undefined },
   ];
   const all = [...new Map([...me.relics, ...ai.relics].map((r) => [r.id, r])).values()];
   const printed = [...SEAT_NAMES, ...all.map((r) => r.name)];
   const edition = ["[metadata]", "Code=RWR", "Date=2026-12-27", "Name=Roguewalker Relics", "Type=Other", "", "[cards]",
     ...printed.map((n, i) => `${i + 1} S ${n}`)].join("\n");
   const frames =
-    seats.map((s) => frame(fileOf(s.seat), seatScript(s.seat, s.life, s.relics))).join("") +
+    seats.map((s) => frame(fileOf(s.seat), seatScript(s.seat, s.life, s.relics, s.healTo))).join("") +
     all.map((r) => frame(fileOf(r.name), relicScript(r))).join("") +
     frame("res/editions/Roguewalker Relics.txt", edition);
   const commanders = seats.map((s) => [s.seat, ...s.relics.map((r) => r.name)].map((name) => ({ identity: { name }, count: 1 })));

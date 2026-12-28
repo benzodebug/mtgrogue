@@ -154,6 +154,12 @@ export const counts = (entries: [string, number][]): CardCounts => new Map(entri
 export const planeOf = (r: Run): Plane => planeById(r.planeId)!;
 export const collectionOf = (r: Run) => counts(r.collection);
 export const deckOf = (r: Run) => counts(r.deck);
+/** Playtesting: life back to full between duels. */
+export function healRun(r: Run) {
+  if (r.result || r.life >= r.maxLife) return false;
+  r.life = r.maxLife; save();
+  return true;
+}
 export function setDeck(r: Run, deck: CardCounts) { r.deck = [...deck].filter(([, n]) => n > 0); save(); }
 function setCollection(r: Run, c: CardCounts) {
   r.collection = [...c].filter(([, n]) => n > 0);

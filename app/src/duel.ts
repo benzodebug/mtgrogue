@@ -93,7 +93,9 @@ export class Duel {
     while (this.queue.length) {
       const item = this.queue.shift()!;
       if ("prompt" in item) {
-        this.prompt = realChoices(item.prompt);
+        const p = this.playtestPrompt(realChoices(item.prompt));
+        if (!p) continue;
+        this.prompt = p;
         this.events.onChange();
         continue;
       }
@@ -104,6 +106,57 @@ export class Duel {
         return;
       }
     }
+  }
+
+  // ---- playtesting (playtest.ts): win the duel, heal to full ----
+  /** The seat card's healing ability in the current prompt, "asked" (use it at the next chance), "used" (on the stack). */
+  private healId: string | null = null;
+  private heal: "asked" | "used" | null = null;
+
+  /** The seat card's healing ability never shows as something to play; while it's on the stack we just let it resolve. */
+  private playtestPrompt(p: Prompt): Prompt | null {
+    this.healId = null;
+    if (!this.loadouts?.me.healTo || p.input.type !== "chooseAction") return p;
+    const answer = (action: PromptOutput) => { setTimeout(() => { try { this.engine?.respond(promptIdOf(p), action); } catch (e) { this.events.onError((e as Error).message); } }); return null; };
+    if (this.heal === "used") {
+      if (this.healOnStack) return answer({ type: "chooseAction", output: { type: "pass", exhaustStack: false } });
+      this.heal = null;
+    }
+    const seat = this.zone(this.me?.id, "command")?.cards.find((c) => isVisible(c) && isSeatCard(c.identity.name));
+    const mine = p.input.actions.find((a) => a.type === "activateAbility" && a.cardId === seat?.id);
+    if (!mine) return p;
+    if (this.heal === "asked") { this.heal = "used"; return answer({ type: "chooseAction", output: { type: "act", actionId: mine.id } }); }
+    this.healId = mine.id;
+    return { ...p, input: { ...p.input, actions: p.input.actions.filter((a) => a !== mine) } };
+  }
+  private healOnStack = false;
+
+  /** Life back to full: now, or at the next moment the rules let us act. Returns what to tell the player, if anything. */
+  healToFull(): string | null {
+    const to = this.loadouts?.me.healTo, me = this.me;
+    if (!this.view || this.view.gameOver || !me) return null;
+    if (!to) return "Healing works from the next duel on (playtest buttons were off when this one started).";
+    if (this.lifeIsSet(me.id) && me.life >= to) return "You're already at full life.";
+    if (this.heal) return null;
+    if (this.healId && this.prompt) {
+      const id = this.healId;
+      this.heal = "used";
+      this.respond({ type: "chooseAction", output: { type: "act", actionId: id } });
+      return null;
+    }
+    this.heal = "asked";
+    return "You'll be healed as soon as you can act.";
+  }
+
+  /** Ends the duel as a win for you, exactly as the page would see it from the engine. */
+  winNow() {
+    const v = this.view, me = this.me;
+    if (!v || v.gameOver || !me) return;
+    this.clearQueue();
+    this.engine?.dispose(); // its game can't be ended as a win, only stopped; the next duel starts a fresh engine
+    this.engine = null;
+    this.prompt = null;
+    this.handleView({ ...v, gameOver: true, winnerId: me.id });
   }
 
   private clearQueue() {
@@ -124,6 +177,8 @@ export class Duel {
     this.prompt = null;
     this.loadouts = { me, ai };
     this.lifeSet.clear();
+    this.heal = this.healId = null;
+    this.healOnStack = false;
     const t0 = performance.now();
     // Relics ride in the command zone of a Commander-variant game (see relics.ts), with seat cards for the real life.
     const setup = relicSetup(me, ai);
@@ -222,6 +277,8 @@ export class Duel {
 
   private handleView(next: GameViewDto): number {
     const prev = this.view;
+    this.healOnStack = next.stack.some((s) => isSeatCard(s.identity.name));
+    if (this.healOnStack) next = { ...next, stack: next.stack.filter((s) => !isSeatCard(s.identity.name)) };
     if (this.aiName) next = { ...next, players: next.players.map((p) => (p.isHuman ? p : { ...p, name: this.aiName! })) };
     this.view = next;
     const setBefore = new Set(this.lifeSet);

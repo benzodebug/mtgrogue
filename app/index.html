@@ -24,7 +24,10 @@
           <select id="motion"><option value="full">Full</option><option value="reduced">Reduced</option><option value="off">Off</option></select></label>
         <label class="toggle" title="Pay mana costs automatically when you cast (turn off to tap lands yourself)"><input type="checkbox" id="autoPay" checked /> Auto-pay</label>
         <label class="toggle" title="Skip priority stops where you can't do anything"><input type="checkbox" id="smartStops" checked /> Smart stops</label>
+        <label class="toggle" title="Buttons for testing the game: win the duel, heal to full"><input type="checkbox" id="playtestOn" /> Playtest buttons</label>
         </div></details>
+        <button class="btn duel-only playtest" id="winBtn" title="Playtest: end this duel as a win" disabled>Win duel</button>
+        <button class="btn playtest" id="healBtn" title="Playtest: life back to full">Heal to full</button>
         <button class="btn duel-only" id="menuBtn">Main menu</button>
         <button class="btn duel-only" id="concedeBtn" disabled>Concede</button>
         <button class="btn primary duel-only" id="newGameBtn" disabled>New duel</button>

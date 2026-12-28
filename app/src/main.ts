@@ -6,13 +6,13 @@ import type { CardView, GameViewDto, Prompt, PromptOutput, TargetRef, AvailableA
 import { Duel, isVisible, type LogEntry } from "./duel.ts";
 import { WHITE_TEST_DECK } from "./decks.ts";
 import { CHARACTERS, type Character } from "./characters.ts";
-import { relicByName, startingLifeOf } from "./relics.ts";
+import { relicByName, startingLifeOf, type Loadout } from "./relics.ts";
 import { DeckScreen } from "./deckbuilder.ts";
 import { BoardFx, type Snap, type Beats } from "./fx.ts";
 import { Arena } from "./atmosphere.ts";
 import { total, cardInfo, setOf } from "./cards.ts";
 import {
-  run, newRun, endRun, finishFight, duelSetup, fightEnemy, collectionOf, deckOf, setDeck, suggestedDeck, ackDeck,
+  run, newRun, endRun, healRun, finishFight, duelSetup, fightEnemy, collectionOf, deckOf, setDeck, suggestedDeck, ackDeck,
   deckSizeOk, settle, DECK_RULES, BASE_LIFE, setRun, planeOf,
 } from "./run.ts";
 import { RunScreen, planeImages } from "./runscreen.ts";
@@ -21,6 +21,7 @@ import { PLANES, type Enemy } from "./planes/index.ts";
 import { diffEvents, keywordBadges, trackShields, grantedAbilities, type GameEvent } from "./events.ts";
 import { sfx, soundState, setVolume, setMuted, setAmbientOn, playAmbient } from "./sound.ts";
 import { motion, setMotion, type Motion } from "./motion.ts";
+import { playtest, setPlaytest } from "./playtest.ts";
 
 /** One sound per kind of event in a snapshot (a board wipe is one crash, not ten). */
 function soundsFor(events: GameEvent[], beats: Beats) {
@@ -487,7 +488,8 @@ function renderStatus() {
   if (t.lastAiTurnMs != null) parts.push(`AI turn ${(t.lastAiTurnMs / 1000).toFixed(1)} s (longest ${((t.longestAiTurnMs ?? 0) / 1000).toFixed(1)} s)`);
   $("#status").textContent = parts.join(" · ");
   $<HTMLButtonElement>("#newGameBtn").disabled = t.engineReadyMs == null;
-  $<HTMLButtonElement>("#concedeBtn").disabled = !duel.view || duel.view.gameOver;
+  const over = !duel.view || duel.view.gameOver;
+  for (const id of ["#concedeBtn", "#winBtn"]) $<HTMLButtonElement>(id).disabled = over;
 }
 
 function plate(p: GameViewDto["players"][number], side: "me" | "them") {
@@ -1034,8 +1036,9 @@ async function newDuel() {
   setBackdrop(inRun ? r! : null);
   try {
     await bootEngine();
-    const me = setup?.me ?? { baseLife: BASE_LIFE, relics: ch.starterRelic ? [ch.starterRelic] : [] };
+    const me: Loadout = setup?.me ?? { baseLife: BASE_LIFE, relics: ch.starterRelic ? [ch.starterRelic] : [] };
     const ai = setup?.ai ?? { baseLife: 20, relics: [] };
+    if (playtest()) me.healTo = startingLifeOf({ ...me, baseLife: inRun ? r!.maxLife : me.baseLife });
     const myDeck = setup?.myDeck ?? { name: ch.deck.name, cards: ch.deck.cards };
     const theirDeck = setup?.theirDeck ?? OPPONENT_DECK;
     duel.aiName = setup ? setup.enemy.name : null;
@@ -1309,6 +1312,19 @@ ambientOn.addEventListener("change", () => setAmbientOn(ambientOn.checked));
 $("#newGameBtn").addEventListener("click", () => newDuel());
 $("#menuBtn").addEventListener("click", () => toMenu());
 $("#concedeBtn").addEventListener("click", () => duel.concede());
+
+// Playtest buttons (playtest.ts): shown by the option, on by default only on this computer
+$("#winBtn").addEventListener("click", () => { hideMenu(); duel.winNow(); });
+$("#healBtn").addEventListener("click", () => {
+  hideMenu();
+  if (ui.screen === "duel") { const say = duel.healToFull(); if (say) toast(say); return; }
+  const r = run();
+  if (ui.screen !== "run" || !r || r.result) return;
+  if (healRun(r)) { sfx("gain"); runScreen.render(); } else toast("You're already at full life.");
+});
+const playtestOn = $<HTMLInputElement>("#playtestOn");
+playtestOn.checked = playtest();
+playtestOn.addEventListener("change", () => { setPlaytest(playtestOn.checked); });
 
 // ---- boot -------------------------------------------------------------------------------------------------------
 // Look up and preload every card picture of both decks (and the portraits) up front, so art shows at once.
