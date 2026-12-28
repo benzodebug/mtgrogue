@@ -6,7 +6,7 @@ in a Web Worker in the browser.
 
 ## Run it
 
-The easy way: double-click **`mtg-rogue\Roguewalker.bat`**.
+The easy way: double-click **`mtgrogue\Roguewalker.bat`**.
 - On first use it installs the packages, and it rebuilds the game whenever a source file changed.
 - It then serves `dist/` through `launcher/serve.mjs` and opens http://localhost:8140 in your browser.
 - Keep its window open while you play; closing the window quits the game.
