@@ -979,7 +979,7 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 .plate .poison { position: absolute; left: 100%; top: 96px; margin-left: -34px; padding: 3px 9px; border: 1px solid #7fb341; border-radius: 9px; background: #14200b; color: #b9ec6c; font: 700 14px var(--display); white-space: nowrap; z-index: 3; }
 .plate .poison.near { border-color: #e0483e; color: #ff9b8f; }
 /* the first plane, on the character screen */
-.start-planes { display: flex; align-items: center; gap: 10px; }
+.start-planes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .start-plane { display: flex; align-items: center; gap: 9px; padding: 3px 14px 3px 3px; border: 1px solid rgba(255, 255, 255, .16); border-radius: 8px; background: rgba(0, 0, 0, .3); color: var(--faint); font: inherit; cursor: pointer; }
 .start-plane img { width: 52px; height: 30px; object-fit: cover; border-radius: 6px; opacity: .55; }
 .start-plane:hover { color: inherit; }
@@ -1082,8 +1082,8 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
   .hero-info { gap: 8px; padding: 12px 20px; }
   .sig-cards { --sig: 76px; margin: 4px 0 6px; }
 }
-@media (max-height: 760px) { .hero-info > .hint { display: none; } .sig-cards { --sig: 64px; } .stack-top .card { --w: 128px !important; } .stack-top .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } }
-@media (max-height: 700px) { .sel-head, .hero-info > .hint { display: none; } .hero-info { gap: 5px; padding: 8px 20px; } }
+@media (max-height: 760px) { .hero-info .hint { display: none; } .start-plane img { height: 24px; } .sig-cards { --sig: 64px; } .stack-top .card { --w: 128px !important; } .stack-top .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } }
+@media (max-height: 700px) { .sel-head { display: none; } .hero-info { gap: 5px; padding: 8px 20px; } }
 /* narrow windows: picture above, text below */
 @media (max-width: 860px) {
   .slots { gap: 8px; } .slot { width: 72px; } .slot:nth-child(5) { margin-right: 0; } .slot .ring { width: 52px; height: 52px; }

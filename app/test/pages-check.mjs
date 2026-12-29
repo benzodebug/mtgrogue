@@ -1,8 +1,8 @@
 // Checks the game the way a plain web host serves it: under a sub-path, without any special headers. Opens it as a new
 // visitor in headless Chrome, begins a run, opens the packs, starts the first duel, and looks at pictures, mana symbols and sounds.
-// Run: npx vite build --base=/mtgrogue/ --outDir test/out/pages; node test/pages-check.mjs
+// Run: node test/pages-check.mjs     (builds the site version first, so it never looks at an old one)
 //  or: node test/pages-check.mjs https://<name>.github.io/<repo>/     (the live site)
-import { spawn } from "node:child_process";
+import { spawn, execSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -10,6 +10,7 @@ import path from "node:path";
 const out = path.resolve("test/out"), root = path.join(out, "pages"), BASE = "/mtgrogue/", PORT = 8151, DBG = Number(process.env.RW_DBG ?? 9351); // another port lets two sites be checked at once
 const SITE = process.argv[2] ?? `http://localhost:${PORT}${BASE}`;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".mp3": "audio/mpeg" };
+if (!process.argv[2]) execSync("npx vite build --base=/mtgrogue/ --outDir test/out/pages", { stdio: "ignore" });
 const missing = [];
 const server = process.argv[2] ? null : http.createServer((req, res) => {
   const p = decodeURIComponent(new URL(req.url, SITE).pathname);
