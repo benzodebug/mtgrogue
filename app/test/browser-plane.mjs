@@ -1,4 +1,4 @@
-// Real-browser check of a whole run through every plane (Innistrad, Zendikar): the built game through the launcher (what Roguewalker.bat
+// Real-browser check of a whole run through every plane (Innistrad, Zendikar, Ravnica): the built game through the launcher (what Roguewalker.bat
 // runs), headless Chrome over the DevTools protocol. Begins a run and clicks through every step the way a player
 // would: encounter intro -> duel -> reward -> event -> crossroads (elite) -> event -> boss -> boss reward -> the
 // run's end. The first duel is played out by the duel bot (same as browser-duel.mjs); the others are started and

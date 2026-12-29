@@ -70,6 +70,7 @@ const ui = {
   planesLoaded: new Set<string>(),
   /** Forge just refused an attack (a creature that must attack stayed home, say). */
   attackRefused: false,
+  blocksDone: 0, // the turn whose blocks you have declared
   blocks: new Map<string, string>(), // blockerId -> attackerId
   pendingBlocker: null as string | null,
   targets: [] as TargetRef[],
@@ -81,7 +82,6 @@ const ui = {
   shown: null as null | { title: string; from: string; cards: string },
   passMode: null as null | "endTurn" | "toMyTurn" | "combat" | "main2",
   /** The turn whose second main phase was asked for by name: it stops there even with nothing to play. */
-  main2Turn: 0,
   logCount: 0,
   bootError: null as string | null,
   screen: "select" as "select" | "duel" | "deck" | "run",
@@ -320,7 +320,7 @@ function passes(p: Prompt, v: GameViewDto): boolean {
   if (ui.passMode === "main2" && (!myTurn || phaseOf(v.step) >= 3)) ui.passMode = null;
   if (ui.passMode && !aiOnStack) return true;
   if (!$<HTMLInputElement>("#smartStops").checked) return false;
-  if (myTurn && v.step === "main2" && ui.main2Turn === v.turn && !v.stack.length) return false; // asked for it
+  if (myTurn && v.step === "main2" && !v.stack.length) return false; // the turn never ends by itself: only End turn ends it
   if (!hasRealAction(p)) return true;
   if (aiOnStack) return false; // always get the chance to answer the AI
   if (v.stack.length) return true; // only our own spells: let them resolve
@@ -419,6 +419,7 @@ function render() {
   const me = duel.me!, foes = duel.foes, mate = duel.mate, duo = duel.coop ? "duo" : "";
   const entering = new Set(v.stack.filter((s) => !seenStack.has(s.id)).map((s) => s.id));
   fx.beforeDraw();
+  combat = combatNow(v);
   board.style.setProperty("--now", `-${Math.round(performance.now() % 60000)}ms`); // looping glows go on where they were
   // Every region has a fixed slot in the board grid (style.css), so nothing shifts when cards come and go.
   board.innerHTML = `
@@ -459,6 +460,55 @@ function armBar(board: HTMLElement) {
 }
 const barArming = () => performance.now() - barAt < BAR_ARM_MS;
 
+// ---- combat: who blocks whom ------------------------------------------------------------------------------------
+// Every attacker has a number. A line in one colour joins it to each creature that blocks it, both cards get a rim in that
+// colour and the number, and attackers nobody blocks say so. While you choose blockers it shows your choice so far.
+interface Combat { attackers: { id: string; n: number }[]; pairs: { blocker: string; attacker: string; n: number }[]; settled: boolean }
+let combat: Combat | null = null;
+const PAIR_COLORS = ["#ff9a3d", "#4fd8ff", "#d08bff", "#ff7ab8", "#fff07a", "#7dffd2", "#ffffff", "#b9ff5e"];
+const pairColor = (n: number) => PAIR_COLORS[(n - 1) % PAIR_COLORS.length];
+function combatNow(v: GameViewDto): Combat | null {
+  const choosing = inputType() === "chooseBlockers";
+  if (!choosing && v.step !== "combatDeclareBlockers" && v.step !== "combatFirstStrikeDamage") return null;
+  const attackers = v.zones.filter((z) => z.zone === "battlefield").flatMap((z) => z.cards.filter(isVisible)).filter((c) => c.isAttacking).map((c, i) => ({ id: c.id, n: i + 1 }));
+  const links = new Map(v.combatAssignments.map((x) => [x.blockerId + ">" + x.attackerId, [x.blockerId, x.attackerId]]));
+  if (choosing) for (const [b, a] of ui.blocks) links.set(b + ">" + a, [b, a]);
+  const pairs = [...links.values()].flatMap(([blocker, attacker]) => { const n = attackers.find((a) => a.id === attacker)?.n; return n ? [{ blocker, attacker, n }] : []; });
+  // the step starts a moment before anyone has chosen: "unblocked" only once the blocks are known
+  const settled = !choosing && (pairs.length > 0 || ui.blocksDone === v.turn || v.step === "combatFirstStrikeDamage" || inputType() === "chooseAction");
+  return attackers.length ? { attackers, pairs, settled } : null;
+}
+/** The same in words, for the action box. */
+function blockList(): string {
+  if (!combat || (!combat.pairs.length && !combat.settled)) return "";
+  const name = (id: string) => esc(duel.card(id)?.identity.name ?? "?");
+  if (!combat.pairs.length) return `<span class="blocklist"><i>No creature blocks.</i></span>`;
+  return `<span class="blocklist">${combat.pairs.map((x) => `<i style="--pair:${pairColor(x.n)}"><b>${x.n}</b>${name(x.blocker)} blocks ${name(x.attacker)}</i>`).join("")}</span>`;
+}
+function combatLines(board: HTMLElement): string {
+  if (!combat) return "";
+  const br = board.getBoundingClientRect();
+  const box = (id: string) => { const e = board.querySelector(`.field .perm[data-card="${CSS.escape(id)}"] > .card`); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left - br.left + r.width / 2, top: r.top - br.top, bottom: r.bottom - br.top, w: r.width }; };
+  const disc = (x: number, y: number, n: number) => `<g class="pn" style="--pair:${pairColor(n)}"><circle cx="${x}" cy="${y}" r="13"/><text x="${x}" y="${y + 5}">${n}</text></g>`;
+  let lines = "", marks = "";
+  for (const a of combat.attackers) {
+    const at = box(a.id);
+    if (!at) continue;
+    const mine = duel.isFriend(duel.card(a.id)?.controllerId), edge = mine ? at.top : at.bottom, on = combat.pairs.filter((x) => x.attacker === a.id);
+    on.forEach((x, i) => {
+      const bl = box(x.blocker);
+      if (!bl) return;
+      const bEdge = mine ? bl.bottom : bl.top, ax = at.x + (i - (on.length - 1) / 2) * Math.min(26, (at.w * 0.7) / on.length), my = (edge + bEdge) / 2;
+      const d = `M${bl.x},${bEdge} C${bl.x},${my} ${ax},${my} ${ax},${edge}`;
+      lines += `<path class="pl under" d="${d}"/><path class="pl" style="--pair:${pairColor(x.n)}" d="${d}"/>`;
+      marks += disc(bl.x, bEdge, x.n);
+    });
+    if (on.length || !combat.settled) marks += disc(at.x, edge, a.n);
+    else marks += `<g class="open"><rect x="${at.x - 44}" y="${edge - 12}" width="88" height="24" rx="12"/><text x="${at.x}" y="${edge + 5}">unblocked</text></g>`;
+  }
+  return `<g class="combat">${lines}${marks}</g>`;
+}
+
 // ---- arrows from the spell on top of the stack to its targets -------------------------------------------------
 function drawArrows() {
   const board = $("#board");
@@ -467,9 +517,10 @@ function drawArrows() {
   if (!svg || !v) return;
   const top = v.stack[v.stack.length - 1];
   const from = board.querySelector(".stack-top .card");
-  if (!top || !top.targets.length || !from) { svg.innerHTML = ""; return; }
   const br = board.getBoundingClientRect();
   svg.setAttribute("viewBox", `0 0 ${br.width} ${br.height}`);
+  const fight = combatLines(board);
+  if (!top || !top.targets.length || !from) { svg.innerHTML = fight; return; }
   const f = from.getBoundingClientRect();
   const x0 = f.left - br.left, y0 = f.top - br.top + f.height * 0.45;
   const theirs = !duel.isFriend(top.controllerId);
@@ -489,7 +540,7 @@ function drawArrows() {
     paths += `<path class="${cls}" d="M${x0},${y0} Q${cx},${cy} ${x1},${y1}" marker-end="url(#ah-${cls})"/>`;
   }
   const marker = (c: string) => `<marker id="ah-${c}" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path class="${c}" d="M0,0 L10,5 L0,10 z"/></marker>`;
-  svg.innerHTML = `<defs>${marker("red")}${marker("blue")}${marker("gold")}</defs>${paths}`;
+  svg.innerHTML = `${fight}<defs>${marker("red")}${marker("blue")}${marker("gold")}</defs>${paths}`;
 }
 addEventListener("resize", () => { fx.forget(); render(); });
 
@@ -630,6 +681,8 @@ function phaseTrack(v: GameViewDto) {
 }
 
 function stackVerb(s: GameViewDto["stack"][number]) {
+  const relic = relicByName(s.identity.name);
+  if (relic) return relic.kind === "plane" ? "The plane" : duel.isFriend(s.controllerId) ? (s.controllerId === duel.me?.id ? "Your relic triggers" : `${duel.playerName(s.controllerId)}'s relic triggers`) : `${duel.playerName(s.controllerId)}'s ${relic.curse ? "curse" : "ability"} triggers`;
   const onField = duel.view!.zones.some((z) => z.zone === "battlefield" && z.cards.some((c) => c.id === s.sourceId));
   const mine = s.controllerId === duel.me?.id;
   const who = duel.playerName(s.controllerId);
@@ -642,6 +695,8 @@ function stackZone(v: GameViewDto, entering: Set<string>) {
   if (!v.stack.length) return `<div class="stack-empty">Stack</div>`;
   const [top, ...rest] = [...v.stack].reverse();
   const big = (s: typeof top, w: number) => {
+    const relic = relicByName(s.identity.name);
+    if (relic) return `<div class="card relic-face" style="--w:${w}px"><span class="rf-glyph">${esc(relic.glyph)}${relicPic(relic.id)}</span><b>${esc(relic.name)}</b></div>`;
     const tok = tokenFace({ id: s.id, identity: s.identity, color: "" }); // an ability of a token
     const url = tok ? (tok.kind === "print" ? imageByName(tok.name, tok.set, tok.num) : artCrop(tok.name, tok.set)) : imageByName(s.identity.name, s.identity.setCode);
     return url ? `<div class="card" style="--w:${w}px"><img src="${esc(url)}" alt="${esc(s.identity.name)}"></div>`
@@ -649,7 +704,8 @@ function stackZone(v: GameViewDto, entering: Set<string>) {
   };
   const tname = (t: { kind: string; id: string }) => t.kind === "player" ? (t.id === duel.me?.id ? "you" : duel.playerName(t.id)) : duel.card(t.id)?.identity.name ?? "?";
   const theirs = !duel.isFriend(top.controllerId);
-  const ability = stackVerb(top).includes("activ") ? `<div class="what">${esc(pretty(top.text || "").replace(/^.*?\(\d+\) - /, ""))}</div>` : "";
+  const relic = relicByName(top.identity.name);
+  const ability = relic ? `<div class="what">${esc(relic.text)}</div>` : stackVerb(top).includes("activ") ? `<div class="what">${esc(pretty(top.text || "").replace(/^.*?\(\d+\) - /, ""))}</div>` : "";
   // spells on the stack are targets too (Counterspell): click them like a card on the battlefield
   const tgt = (s: typeof top) => (targetState("spell", s.id) ? ` data-stack="${esc(s.id)}"` : "");
   const tcls = (s: typeof top) => targetState("spell", s.id);
@@ -698,6 +754,8 @@ function permHtml(c: Visible) {
   classes.push(targetedByAi(c.id));
   if (ui.fresh.has(c.id)) classes.push("fresh");
   classes.push(interactionClass(c));
+  const pair = combat?.pairs.find((x) => x.blocker === c.id || x.attacker === c.id);
+  if (pair) classes.push("paired");
   const badges: string[] = [];
   if (c.power != null) {
     const p = Number(c.power), t = Number(c.toughness) - (c.damage || 0);
@@ -711,15 +769,10 @@ function permHtml(c: Visible) {
   const peek = attached.length ? Math.min(0.24, 0.34 / attached.length) : 0; // how far each sticks out, in card widths
   const under = attached.map((a, i) =>
     `<div class="att-card ${interactionClass(a)} ${targetedByAi(a.id)}" data-card="${esc(a.id)}" style="--i:${i + 1}">${cardHtml(a)}</div>`).join("");
-  const blockTarget = ui.blocks.get(c.id);
-  if (blockTarget) badges.push(`<span class="badge blk">blocks ${esc(duel.card(blockTarget)?.identity.name ?? "")}</span>`);
   // two against two: whom it attacks, as a small portrait
   const at = !duel.coop ? null : c.isAttacking ? c.attackTargetId : inputType() === "chooseAttackers" && ui.attackers.has(c.id) ? ui.attackAt.get(c.id) : null;
   const goal = at ? duel.seatOf(at) : null;
   if (goal) badges.push(`<span class="badge goal" title="Attacks ${esc(goal.name)}"><img src="${artCrop(goal.art.name, goal.art.set)}" alt="Attacks ${esc(goal.name)}"></span>`);
-  for (const ca of duel.view?.combatAssignments ?? []) {
-    if (ca.blockerId === c.id) badges.push(`<span class="badge blk">blocking ${esc(duel.card(ca.attackerId)?.identity.name ?? "")}</span>`);
-  }
   const counters = Object.entries(c.counters ?? {}).filter(([, n]) => n).map(([k, n]) => counterText(k, Number(n))).join(", ");
   if (counters) badges.push(`<span class="badge counters">${esc(counters)}</span>`);
   // what the creature can do and what state it's in, as icons with words in the tooltip (not colour alone)
@@ -734,7 +787,7 @@ function permHtml(c: Visible) {
     if (kws.length || state.length) badges.push(`<span class="badge kw">${kws.map((k) => `<i title="${esc(k.full)}">${k.glyph}</i>`).join("")}${state.join("")}</span>`);
   }
   const col = (c.color || "").replace(/[^WUBRG]/g, "");
-  return `<div class="${classes.join(" ")}" data-card="${esc(c.id)}" data-c="${col.length > 1 ? "M" : col || "C"}"${peek ? ` style="top:calc(var(--bf-w) * .085);--peek:${peek.toFixed(3)};--att:${attached.length}"` : ""}>${cardHtml(c)}${under}${badges.join("")}</div>`;
+  return `<div class="${classes.join(" ")}" data-card="${esc(c.id)}" data-c="${col.length > 1 ? "M" : col || "C"}" style="${pair ? `--pair:${pairColor(pair.n)};` : ""}${peek ? `top:calc(var(--bf-w) * .085);--peek:${peek.toFixed(3)};--att:${attached.length}` : ""}">${cardHtml(c)}${under}${badges.join("")}</div>`;
 }
 
 /** The AI's spell/ability targets this: red when it's yours (or you), blue when it's the AI's own. */
@@ -813,9 +866,9 @@ function promptBar(): string {
         return bar(castable ? "Play a card (green glow), or move on." : "Nothing left to play.", btn("pass", "Go to combat", true, "Move to the attack step") + btn("endTurn", "End turn", false, "Skip combat and end your turn"));
       if (myTurn && (v.step === "main2" || v.step === "endOfTurn" || v.step === "cleanup"))
         return bar(castable ? "Play a card (green glow), or end your turn." : "Nothing left to play.", btn("endTurn", "End turn", true));
-      if (myTurn)
-        return bar(`${STEP_NAME[v.step] ?? v.step}: ${castable ? "you can play an instant (green glow)." : "nothing to do."}`, btn("pass", "Continue", true, "Go to the next step") + btn("endTurn", "End turn"));
-      return bar(`${esc(aiName())}'s turn, ${STEP_NAME[v.step] ?? v.step}: ${castable ? "you can play an instant (green glow)." : "nothing to do."}`,
+      if (myTurn) // no End turn here: combat always leads to the second main phase
+        return bar(`${STEP_NAME[v.step] ?? v.step}: ${castable ? "you can play an instant (green glow)." : "nothing to do."}${blockList()}`, btn("pass", "Continue", true, "Go to the next step") + (phaseOf(v.step) === 2 ? "" : btn("endTurn", "End turn")));
+      return bar(`${esc(aiName())}'s turn, ${STEP_NAME[v.step] ?? v.step}: ${castable ? "you can play an instant (green glow)." : "nothing to do."}${blockList()}`,
         btn("pass", "Continue", true, "Go to the next step") + btn("toMyTurn", "Skip to my turn", false, "Pass until your turn (stops if the AI casts something)"));
     }
     case "payManaCost":
@@ -824,7 +877,7 @@ function promptBar(): string {
       return bar(`Choose attackers: click your creatures. ${duel.coop && ui.attackFocus && i.attackTargets.length > 1 ? `They attack <b>${esc(duel.playerName(ui.attackFocus))}</b>; click the other enemy's portrait to switch. ` : ""}${ui.attackers.size ? `${ui.attackers.size} selected.` : ""}`,
         `<button class="btn" data-do="allAttack">All</button><button class="btn primary" data-do="attack">${ui.attackers.size ? `Attack with ${ui.attackers.size}` : "No attack"}</button>`);
     case "chooseBlockers":
-      return bar(`Choose blockers: click one of your creatures, then the attacker it blocks.${i.error ? ` <small>${esc(i.error)}</small>` : ""}`,
+      return bar(`Choose blockers: click one of your creatures, then the attacker it blocks.${blockList()}${i.error ? ` <small>${esc(i.error)}</small>` : ""}`,
         `<button class="btn" data-do="clearBlocks">Clear</button><button class="btn primary" data-do="block">${ui.blocks.size ? `Block with ${ui.blocks.size}` : "No blocks"}</button>`);
     case "chooseBoardTargets": {
       const n = ui.targets.length;
@@ -1168,7 +1221,7 @@ async function newDuel() {
 function clearTable() {
   ui.duelScored = false;
   $("#log").innerHTML = "";
-  ui.passMode = null; ui.main2Turn = 0; ui.shown = null;
+  ui.passMode = null; ui.blocksDone = 0; ui.shown = null;
   lastLife.clear();
   lifeHeld.clear();
   announcedTurn = ""; endShownAt = 0;
@@ -1343,7 +1396,6 @@ document.addEventListener("click", (ev) => {
       case "phase": {
         const to = doEl.dataset.v as "combat" | "main2" | "endTurn";
         ui.passMode = to;
-        if (to === "main2") ui.main2Turn = duel.view?.turn ?? 0;
         return i.type === "chooseAttackers" ? send({ type: "chooseAttackers", output: { type: "declareAttackers", assignments: [] } }) : pass();
       }
       case "toMyTurn": ui.passMode = "toMyTurn"; return pass();
@@ -1359,7 +1411,7 @@ document.addEventListener("click", (ev) => {
         return send({ type: "chooseAttackers", output: { type: "declareAttackers", assignments } });
       }
       case "clearBlocks": ui.blocks.clear(); ui.pendingBlocker = null; return render();
-      case "block": return send({ type: "chooseBlockers", output: { type: "declareBlockers", assignments: [...ui.blocks].map(([blockerId, attackerId]) => ({ blockerId, attackerId })) } });
+      case "block": ui.blocksDone = duel.view?.turn ?? 0; return send({ type: "chooseBlockers", output: { type: "declareBlockers", assignments: [...ui.blocks].map(([blockerId, attackerId]) => ({ blockerId, attackerId })) } });
       case "targets": return send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: ui.targets } });
       case "pickTarget": return toggleTarget(doEl.dataset.id!);
       case "cancelTargets": return send({ type: "chooseBoardTargets", output: { type: "cancel" } });

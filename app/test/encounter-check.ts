@@ -24,7 +24,7 @@ let laterRelics: Relic[] = [], laterLife = 20;
 const startDeck = (ch: (typeof CHARACTERS)[number]) => {
   if (process.env.RW_FIXED) return ch.deck!;
   if (Number(process.env.RW_PLANE ?? 1) < 2) return toDecklist(ch.name, deckOf(newRun(ch, seed++)));
-  const r = laterRun(ch, seed++);
+  const r = laterRun(ch, seed++, Number(process.env.RW_PLANE) - 1);
   laterRelics = r.relics.map((id) => relicById(id)!); laterLife = r.maxLife;
   return toDecklist(ch.name, deckOf(r));
 };

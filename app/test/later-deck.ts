@@ -4,12 +4,14 @@
 import { CHARACTERS, type Character } from "../src/characters.ts";
 import { cardInfo, powerOf } from "../src/cards.ts";
 import * as R from "../src/run.ts";
+import { PLANES } from "../src/planes/index.ts";
 
-export function laterRun(ch: Character, seed: number) {
+/** planes: how many planes the run has already crossed (1 = it just arrived on the second). */
+export function laterRun(ch: Character, seed: number, planes = 1) {
   const r = R.newRun(ch, seed);
   const own = (n: string) => { const c = cardInfo(n)!; return c.colors.every((x) => ch.color.includes(x)); };
   const best = (xs: string[]) => [...xs].sort((a, b) => Number(own(b)) - Number(own(a)) || powerOf(b) - powerOf(a))[0];
-  for (let guard = 0; r.planeNo === 0 && !r.result && guard < 200; guard++) {
+  for (let guard = 0; r.planeNo < planes && !r.result && guard < 200 * planes; guard++) {
     R.settle(r);
     const h = r.queue[0];
     if (h) {
@@ -22,13 +24,13 @@ export function laterRun(ch: Character, seed: number) {
         for (const x of h.relics) R.buy(r, { relic: x.id });
         for (const c of h.cards) if (own(c.name)) R.buy(r, { card: c.name });
         if (r.queue[0] === h) R.leaveShop(r);
-      } else if (h.kind === "planeSelect") R.choosePlane(r, h.destinations[0]);
+      } else if (h.kind === "planeSelect") R.choosePlane(r, PLANES.map((p) => p.id).find((id) => h.destinations.includes(id))!);
       else R.ackPack(r);
     } else if (r.fight) R.finishFight(r, true, Math.max(8, r.life - 4));
     else if (r.node.kind === "choice" && !r.node.done) R.chooseRoute(r, true);
     else if (r.node.kind === "event" && !r.node.done) { const open = R.eventChoices(r).filter((c) => !c.blocked); R.chooseEvent(r, open[seed % open.length].id); }
   }
-  if (r.planeNo !== 1) throw new Error(`the run never reached the second plane (step ${r.step})`);
+  if (r.planeNo !== planes) throw new Error(`the run never reached plane ${planes + 1} (step ${r.step})`);
   R.setDeck(r, R.suggestedDeck(r, CHARACTERS.find((c) => c.id === r.charId)!));
   return r;
 }

@@ -209,7 +209,7 @@ button.ph { border: 0; background: none; cursor: pointer; }
 .stack-top .card { box-shadow: 0 0 0 2px var(--gold), 0 0 28px rgba(227, 180, 90, .45), 0 12px 30px rgba(0, 0, 0, .7); }
 .stack-top.theirs .card { box-shadow: 0 0 0 2px var(--them), 0 0 30px rgba(143, 184, 238, .5), 0 12px 30px rgba(0, 0, 0, .7); }
 .stack-top.casting .card { opacity: .7; }
-.stack-top .what { max-width: 210px; text-align: center; font-size: 11.5px; color: var(--muted); }
+.stack-top .what { max-width: 210px; text-align: center; font-size: 12.5px; line-height: 1.35; color: #e4dbc6; text-shadow: 0 1px 3px #000; }
 .stack-top .tgt { font: 600 13px var(--display); color: #ffd2cc; }
 .stack-top.enter { animation: stackIn .38s var(--ease); }
 :root[data-motion="full"] .stack-top.enter { animation: none; } /* fx.ts flies the card in */
@@ -229,6 +229,17 @@ button.ph { border: 0; background: none; cursor: pointer; }
 
 /* arrows from the top spell to its targets */
 .arrows { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; overflow: visible; }
+/* combat: one colour and number per attacker, joined to its blockers (main.ts combatLines) */
+.arrows .combat path.pl { stroke: var(--pair); color: var(--pair); stroke-width: 5; stroke-dasharray: none; animation: none; }
+.arrows .combat path.under { stroke: rgba(0, 0, 0, .75); stroke-width: 10; filter: none; }
+.arrows .pn circle { fill: var(--pair); stroke: #0b0d11; stroke-width: 3; }
+.arrows .pn text { fill: #14100a; font: 700 15px var(--display); text-anchor: middle; }
+.arrows .open rect { fill: #2a0f0c; stroke: var(--danger); stroke-width: 1.5; }
+.arrows .open text { fill: #ffd2cc; font: 700 12px var(--display); letter-spacing: .04em; text-anchor: middle; }
+.perm.paired > .card { box-shadow: 0 0 0 3px var(--pair), 0 0 18px var(--pair); }
+.blocklist { display: grid; gap: 4px; margin-top: 7px; }
+.blocklist i { display: flex; gap: 6px; align-items: baseline; font-style: normal; font-size: 12.5px; line-height: 1.25; }
+.blocklist b { flex: none; min-width: 18px; border-radius: 9px; text-align: center; font: 700 12px/18px var(--display); background: var(--pair); color: #14100a !important; }
 .arrows path { fill: none; stroke-width: 4; stroke-linecap: round; filter: drop-shadow(0 0 5px currentColor); stroke-dasharray: 10 7; animation: march 0.8s linear infinite; }
 .arrows marker path { stroke: none; animation: none; stroke-dasharray: none; }
 .arrows .red { stroke: var(--danger); color: var(--danger); } .arrows marker .red { fill: var(--danger); }
@@ -286,6 +297,12 @@ button.ph { border: 0; background: none; cursor: pointer; }
 .card.text .type { color: var(--muted); font-weight: 500; font-size: .8em; }
 .card.text .pt { align-self: flex-end; font-size: 1.2em; }
 /* a token without a printed card: name, its maker's art, type and rules (main.ts cardHtml) */
+/* a relic, curse or enemy ability on the stack: its picture fills the card, the name along the bottom */
+.card.relic-face { position: relative; overflow: hidden; background: #14110c; }
+.relic-face .rf-glyph { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--w) * .35); color: var(--gold); }
+.relic-face .rf-glyph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.relic-face b { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 8px 9px; text-align: center; font: 700 15px/1.2 var(--display); color: var(--gold-hi); background: linear-gradient(transparent, rgba(8, 7, 5, .92) 45%); }
+.stack-rest .relic-face b { display: none; }
 .card.token-face {
   display: flex; flex-direction: column; gap: 3%; padding: 5%; font: 600 calc(var(--w) * .075)/1.15 var(--display); color: #efe6cf;
   background: linear-gradient(170deg, #4a4436, #1c1e24); box-shadow: inset 0 0 0 calc(var(--w) * .025) #0b0c0f, 0 4px 12px rgba(0, 0, 0, .55);
@@ -311,7 +328,7 @@ button.ph { border: 0; background: none; cursor: pointer; }
 .perm.tapped { transform: rotate(90deg); margin: 0 calc(var(--bf-w) * (.2 + var(--peek, 0) * var(--att, 0))) 0 calc(var(--bf-w) * .2); }
 .perm.sick > .card { filter: saturate(.75) brightness(.88); }
 .perm.attacking { transform: translateY(-20px) scale(1.05); z-index: 2; }
-.half.them .perm.attacking { transform: translateY(20px) scale(1.05); }
+.half.them .perm.attacking { transform: scale(1.05); transform-origin: 50% 100%; } /* not down: the phase bar would cover its power and toughness */
 .perm.attacking > .card { box-shadow: 0 0 0 2px var(--danger), 0 8px 22px rgba(239, 107, 95, .5); }
 .perm.targeted > .card, .att-card.targeted > .card { box-shadow: 0 0 0 3px var(--danger), 0 0 22px rgba(239, 107, 95, .6); }
 .perm.targeted.own > .card, .att-card.targeted.own > .card { box-shadow: 0 0 0 3px var(--them), 0 0 22px rgba(143, 184, 238, .55); }
@@ -329,7 +346,6 @@ button.ph { border: 0; background: none; cursor: pointer; }
 .att-card:hover > .card { transform: translateY(-7px); }
 .fx-set { position: relative; top: 0 !important; }
 .half.mine > .row:first-child { position: relative; z-index: 1; } /* an aura on a land goes under the creatures, not over their numbers */
-.badge.blk { left: 50%; translate: -50% 0; bottom: -10px; color: var(--them); }
 .badge.counters { left: -4px; bottom: -4px; color: #fde68a; }
 /* keywords and states: icons, each with its word in the tooltip */
 .badge.kw { left: 50%; translate: -50% 0; top: -9px; display: flex; gap: 3px; padding: 0 4px; font-size: 11px; font-style: normal; border-color: #3a3f47; }

@@ -40,7 +40,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
     let last: any = null, myId = "", oppId = "", done = false;
     let payKey = "", payTries = 0, attacks = 0, refused = 0, refusedTurn = 0;
     const stackSeen = new Set<string>();
-    const table = (v: any) => [myId, oppId].map((o) => { const p = v.players.find((x: any) => x.id === o); return { life: p?.life ?? 0, tokens: zone(v, o, "battlefield").filter((c: any) => c.identity?.isToken).length, hand: p?.handCount ?? zone(v, o, "hand").length, library: p?.libraryCount ?? zone(v, o, "library").length }; });
+    const table = (v: any) => [myId, oppId].map((o) => { const p = v.players.find((x: any) => x.id === o); return { life: p?.life ?? 0, tokens: zone(v, o, "battlefield").filter((c: any) => c.identity?.isToken).length, hand: v.zones.find((z: any) => z.ownerId === o && z.zone === "hand")?.count ?? 0, library: v.zones.find((z: any) => z.ownerId === o && z.zone === "library")?.count ?? 0 }; });
     let watching: { name: string; id: string; was: any } | null = null;
     const tries = new Map<string, number>();
     const unsupported = new Set<string>();

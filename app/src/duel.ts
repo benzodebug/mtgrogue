@@ -32,7 +32,7 @@ export interface DuelEvents {
 
 /** Pauses (ms at speed 1) after each kind of AI action, so a human can follow its turn. */
 // These are reading times only. Animations bring their own length (busyMs), so nothing is cut off or waits for nothing.
-export const PACE = { cast: 1400, resolve: 500, land: 550, attack: 900, block: 900, dies: 500, life: 500, mine: 200, combat: 500, combatMine: 350 };
+export const PACE = { cast: 1400, resolve: 500, land: 550, attack: 900, block: 2000, dies: 500, life: 500, mine: 200, combat: 500, combatMine: 350 };
 /** The AI never moves from one step to the next faster than this (any speed except Instant). */
 export const PHASE_MIN_MS = 400;
 /** With a friend three others take turns before yours: steps where nothing happens go by faster. */
@@ -386,7 +386,7 @@ function paceFor(prev: GameViewDto, next: GameViewDto): { ms: number; aiStep: bo
   const attacking = (v: GameViewDto) => new Set(v.zones.flatMap((z) => z.cards.filter((c) => isVisible(c) && c.isAttacking).map((c) => c.id)));
   const wasAtt = attacking(prev);
   if ([...attacking(next)].some((id) => !wasAtt.has(id))) bump(ai(next.activePlayerId) ? PACE.attack : PACE.mine);
-  if ((next.combatAssignments?.length ?? 0) > (prev.combatAssignments?.length ?? 0) && !ai(next.activePlayerId)) bump(PACE.block);
+  if ((next.combatAssignments?.length ?? 0) > (prev.combatAssignments?.length ?? 0)) bump(ai(next.activePlayerId) ? PACE.block / 2 : PACE.block); // time to see who blocks whom
   // combat damage: time for the attackers' swings (fx.ts) before the game moves on
   const dmg = (s: string) => s === "combatDamage" || s === "combatFirstStrikeDamage";
   if (wasAtt.size && dmg(next.step) && next.step !== prev.step) bump(ai(next.activePlayerId) ? PACE.combat : PACE.combatMine);

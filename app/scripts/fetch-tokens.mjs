@@ -1,5 +1,5 @@
 // One-off data fetch: src/data/tokens.json, the token pictures the table shows (Zombies, Spirits, Wolves…).
-//  - every token of the planes' blocks (Innistrad, Zendikar; a token can have several pictures: ISD has three Zombies);
+//  - every token of the planes' blocks (Innistrad, Zendikar, Ravnica; a token can have several pictures: ISD has three Zombies);
 //  - for the older sets, which had no printed tokens, the tokens Scryfall links to their cards, in the oldest printing.
 // Only which printing to show is stored; the pictures load like every other card's (src/cardimg.ts).
 // Run after fetch-cards.mjs: node scripts/fetch-tokens.mjs
@@ -7,9 +7,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BLOCK = ["tisd", "tdka", "tavr", "tzen", "twwk", "troe"];
+const BLOCK = ["tisd", "tdka", "tavr", "tzen", "twwk", "troe", "trav", "tgpt", "tdis"];
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const HEADERS = { "User-Agent": "Roguewalker/0.0.1 (fan project)", Accept: "application/json", "Content-Type": "application/json" };
+const HEADERS = { "User-Agent": "card-data-script/1.0", Accept: "application/json", "Content-Type": "application/json" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function api(route, body, tries = 0) {
   await sleep(200);

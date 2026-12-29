@@ -12,7 +12,8 @@ const read = (f) => { const d = JSON.parse(fs.readFileSync(f, "utf8")); return A
 const jobs = [
   ...CHARACTERS.map(({ portrait: p }) => ({ key: `${p.name}|${p.set}`, ask: { name: p.name, set: p.set.toLowerCase() } })),
   ...Object.values(RELIC_ART).map((p) => ({ key: `${p.name}|${p.set}`, ask: { name: p.name, set: p.set.toLowerCase() } })),
-  ...read("src/data/cards.json").map((c) => ({ key: `${c.name}|${c.set}`, ask: { name: c.name, set: c.set.toLowerCase() } })),
+  // (a split card, "Hit // Run", isn't found by its full name: ask by its number)
+  ...read("src/data/cards.json").map((c) => ({ key: `${c.name}|${c.set}`, ask: c.name.includes(" // ") ? { set: c.set.toLowerCase(), collector_number: String(c.num) } : { name: c.name, set: c.set.toLowerCase() } })),
   ...read("src/data/tokens.json").map((t) => ({ key: `${t.name}|${t.set}|#${t.num}`, ask: { set: t.set.toLowerCase(), collector_number: String(t.num) } })),
 ];
 const out = {}, todo = [];

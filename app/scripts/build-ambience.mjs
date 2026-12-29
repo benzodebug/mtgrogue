@@ -13,6 +13,12 @@ const AMBIENT = {
   zendikar: { level: 10, layers: [
     ["storm_arwen_2022.flac", 0, [82, 90], "highpass=f=260,lowpass=f=4200,dynaudnorm=f=2000:g=31:p=0.2:m=8"],
   ] },
+  // a city without an end: muffled wind between the houses, and now and then a bell a few districts away
+  ravnica: { level: 6, layers: [
+    ["storm_arwen_2022.flac", 0, [8, 15], "highpass=f=90,lowpass=f=900,dynaudnorm=f=2000:g=31:p=0.2:m=8"],
+    ["gong_01.ogg", -17, [0, 0], "asetrate=33000,aresample=44100,lowpass=f=1100,apad=pad_dur=4,aecho=0.7:0.6:240|510|830:0.45|0.3|0.2,adelay=16000,apad"],
+    ["gong_02.ogg", -20, [0, 0], "asetrate=30000,aresample=44100,lowpass=f=900,apad=pad_dur=4,aecho=0.7:0.6:310|620|940:0.45|0.3|0.2,adelay=49000,apad"],
+  ] },
 };
 
 for (const [name, a] of Object.entries(AMBIENT)) {
