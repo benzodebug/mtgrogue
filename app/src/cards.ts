@@ -212,6 +212,12 @@ export function deckStats(deck: CardCounts): DeckStats {
  * Basic lands for this deck (PLAN T5's land helper; new, the site has none): about 40 % of the deck (12 of 30),
  * at least enough to reach the minimum, split by the coloured mana symbols in the spells' costs.
  */
+/** Creatures of a deck that can never block, so they have no reason to stay at home. */
+export const neverBlocks = (deck: { cards: { name: string }[] }) => [...new Set(deck.cards.map((c) => c.name))].filter((n) => {
+  const c = cardInfo(n);
+  return !!c && /creature/i.test(c.type) && (c.text ?? "").split("\n").some((l) => /^[^.:]*\bcan't block\.?( \(|$)/i.test(l) && !/target|\bif\b|unless|when|as long|enchanted|other|creatures/i.test(l));
+});
+
 export function suggestLands(deck: CardCounts, minDeck: number, fallbackColor: string): Map<string, number> {
   const s = deckStats(deck);
   const nonLand = s.creatures + s.spells;

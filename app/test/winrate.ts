@@ -49,8 +49,8 @@ if (process.env.RW_JOB) {
       else {
         R.setDeck(r, R.suggestedDeck(r, ch));
         const set = R.duelSetup(r, ch), stage = set.enemy.tier === "boss" ? "boss" : r.step === 0 ? "first" : set.enemy.tier === "elite" ? "elite" : "second";
-        const res = await playOne({ id: set.enemy.id, name: set.enemy.name, tier: set.enemy.tier, life: startingLifeOf(set.ai), deck: set.theirDeck, curses: set.ai.relics }, set.myDeck, set.me, 120);
-        fights.push({ stage, foe: set.enemy.id, won: res.won, start: startingLifeOf(set.me), left: res.myLife, theirs: res.oppLife, turns: res.turns, theirBoard: res.theirBoard, myBoard: res.myBoard, myLands: res.myLands, myHand: res.myHand, myLibrary: res.myLibrary, note: res.note?.slice(0, 200) });
+        const res = await playOne({ id: set.enemy.id, name: set.enemy.name, tier: set.enemy.tier, life: startingLifeOf(set.ai), deck: set.theirDeck, curses: set.ai.relics, start: { openingLand: set.ai.openingLand, openingCreatures: set.ai.openingCreatures } }, set.myDeck, set.me, 120);
+        fights.push({ stage, foe: set.enemy.id, won: res.won, start: startingLifeOf(set.me), left: res.myLife, theirs: res.oppLife, turns: res.turns, sent: res.sent, ready: res.ready, theirBoard: res.theirBoard, myBoard: res.myBoard, myLands: res.myLands, myHand: res.myHand, myLibrary: res.myLibrary, note: res.note?.slice(0, 200) });
         if (res.won === null) end = "unfinished";
         else { R.finishFight(r, res.won, res.myLife); if (!res.won) end = "lost"; else if (stage === "boss") end = "cleared"; }
       }
@@ -78,7 +78,7 @@ const table = (title: string, key: (r: any, f: any) => string) => {
   const m = new Map<string, any[]>();
   for (const r of over) for (const f of r.fights) m.set(key(r, f), [...(m.get(key(r, f)) ?? []), f]);
   const avg = (x: number[]) => (x.reduce((a, b) => a + b, 0) / (x.length || 1)).toFixed(0);
-  console.log(title + ": " + [...m].sort().map(([k, list]) => { const w = list.filter((f) => f.won); return `${k} ${w.length}/${list.length} (from ${avg(list.map((f) => f.start))} life, ${avg(w.map((f) => f.left))} left, turn ${avg(list.map((f) => f.turns))})`; }).join("; "));
+  console.log(title + ": " + [...m].sort().map(([k, list]) => { const w = list.filter((f) => f.won); return `${k} ${w.length}/${list.length} (from ${avg(list.map((f) => f.start))} life, ${avg(w.map((f) => f.left))} left, turn ${avg(list.map((f) => f.turns))}, attacked with ${pct(list.reduce((a, f) => a + f.sent, 0), list.reduce((a, f) => a + f.ready, 0))} of its creatures)`; }).join("; "));
 };
 table("fights", (_, f) => f.stage);
 table("enemies", (_, f) => f.stage + ":" + f.foe);

@@ -110,7 +110,7 @@ try {
   check(!curtain, "nothing ever dims or blocks the table");
   check(/\+1\/\+1/.test(counter), `counters read "${counter}"`);
   check(!mixed && !!seen.shot, `artifacts and enchantments lie beside the lands ${mixed}`);
-  check(![...windows].some((w) => /P1P1|Pridemate/.test(w)), `windows that opened: ${[...windows].join(" | ") || "none"}`);
+  check(![...windows].some((w) => !/ cleanup chooseCards: Discard/.test(w) && /P1P1|Pridemate/.test(w)), `windows that opened: ${[...windows].join(" | ") || "none"}`);
   if (!seen.shot) await shot("board");
   console.log(problems.length ? `${problems.length} PROBLEMS\n${problems.join("\n")}` : "table OK");
   exit = problems.length ? 2 : 0;

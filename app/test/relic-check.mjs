@@ -1,6 +1,6 @@
 // Browser check of the relics on the duel plate (built game, launcher, headless Chrome): with 1, 6, 8 and 13 relics, at
 // three window sizes, every medallion must be inside its seat and the board, and none may touch another, the name or the
-// piles. Also that a duel opens with the extra card and the basic land in play.
+// piles. Also that a duel opens with the extra card and nothing in play.
 // Screenshots: test/out/relics-*.png.   Run: npx vite build; node test/relic-check.mjs
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -83,7 +83,7 @@ try {
       await until("window.__rw.duel.lifeIsSet(window.__rw.duel.me.id) && window.__rw.duel.view.turn > 0", 20000); await sleep(500);
       const s = await evalJs(`(() => { const d = window.__rw.duel, z = (n) => d.zone(d.me.id, n); return { hand: z("hand").count, lib: z("library").count, board: (z("battlefield")?.cards ?? []).map((c) => c.identity.name), turn: d.view.turn, mine: d.view.activePlayerId === d.me.id, log: document.querySelector("#log").innerText.slice(0, 500) }; })()`);
       console.log("after keeping", hand, JSON.stringify(s));
-      check(s.board.length === 1 && s.hand >= hand + 1, "the duel opens with a land in play and an extra card");
+      check(s.board.length === 0 && s.hand >= hand + 1, "the duel opens with an extra card and no free land");
     }
   }
   // the large picture beside the board, then the reveal of an elite's and a boss's relic

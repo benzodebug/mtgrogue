@@ -278,14 +278,28 @@ function relicScript(r: Relic) {
   return ["Name:" + r.name, "ManaCost:no cost", "Types:Artifact", ...(r.script ?? []), "Oracle:" + r.text].join("\n");
 }
 const LAND_IN_PLAY = "DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic+YouOwn | ChangeNum$ 1";
-function seatScript(name: string, life: number, relics: Relic[], healTo?: number, openingCards = 0, openingLand = false) {
-  const steps = [`DB$ SetLife | Defined$ You | LifeAmount$ ${life}`, ...(openingLand ? [LAND_IN_PLAY] : []), ...(openingCards ? [`DB$ Draw | Defined$ You | NumCards$ ${openingCards}`] : []), ...relics.flatMap((r) => r.setup ?? [])];
+/**
+ * The AI holds back too much on its own, so rules on its seat make it press: a creature that can't block always attacks, and so does
+ * one that would at least trade with anything that could block it, as long as the AI isn't nearly dead itself.
+ */
+function pressScript(neverBlock: string[]) {
+  const must = (who: string, when = "") => `S:Mode$ MustAttack | ValidCreature$ ${who}${when} | EffectZone$ Command | Description$ The rival presses the attack.`;
+  return [
+    ...neverBlock.map((n) => must(`Creature.YouCtrl+named${n.replace(/,/g, ";")}`)),
+    must("Creature.YouCtrl+powerGEPressX", " | CheckSVar$ PressLife | SVarCompare$ GE6"),
+    "SVar:PressX:Count$GreatestToughness_Creature.OppCtrl+untapped",
+    "SVar:PressLife:Count$YourLifeTotal",
+  ];
+}
+function seatScript(name: string, life: number, relics: Relic[], healTo?: number, openingCards = 0, openingLand = false, press?: string[], openingCreatures: number[] = []) {
+  const steps = [`DB$ SetLife | Defined$ You | LifeAmount$ ${life}`, ...(openingLand ? [LAND_IN_PLAY] : []), ...openingCreatures.map((n) => `DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Creature.YouOwn+cmcLE${n} | ChangeNum$ 1 | Mandatory$ True`), ...(openingCards ? [`DB$ Draw | Defined$ You | NumCards$ ${openingCards}`] : []), ...relics.flatMap((r) => r.setup ?? [])];
   const svar = (n: number) => (n === 0 ? "TrigLife" : `RWSetup${n}`);
   return [
     "Name:" + name, "ManaCost:no cost", "Types:Artifact",
     `T:Mode$ NewGame | TriggerZones$ Command | Execute$ TrigLife | Static$ True | TriggerDescription$ Your starting life is ${life}.`,
     // playtesting only: the "Heal to full" button uses this ability (duel.ts healToFull)
     ...(healTo ? [`A:AB$ SetLife | Cost$ 0 | ActivationZone$ Command | Defined$ You | LifeAmount$ ${healTo} | SpellDescription$ Your life total becomes ${healTo}.`] : []),
+    ...(press ? pressScript(press) : []),
     ...steps.map((s, n) => `SVar:${svar(n)}:${s}${n + 1 < steps.length ? ` | SubAbility$ ${svar(n + 1)}` : ""}`),
     `Oracle:Your starting life is ${life}.`,
   ].join("\n");
@@ -298,6 +312,10 @@ export interface Loadout {
   openingCards?: number;
   /** Starts with a basic land from the library on the battlefield. */
   openingLand?: boolean;
+  /** Creatures from its library that start on the battlefield: for each one, the most it may cost. */
+  openingCreatures?: number[];
+  /** An AI seat that attacks on principle (pressScript): the creatures of its deck that can't block. */
+  press?: string[];
   /** Playtesting: the life the "Heal to full" button heals to (left out: the button can't work in this duel). */
   healTo?: number;
 }
@@ -314,13 +332,13 @@ export function relicSetup(me: Loadout, ai: Loadout) {
 }
 /** The same for any table, one loadout per seat. */
 export function seatSetup(loadouts: Loadout[]) {
-  const seats = loadouts.map((l, i) => ({ seat: SEAT_NAMES[i], life: startingLifeOf(l), relics: l.relics, healTo: l.healTo, openingCards: l.openingCards, openingLand: l.openingLand }));
+  const seats = loadouts.map((l, i) => ({ seat: SEAT_NAMES[i], life: startingLifeOf(l), relics: l.relics, healTo: l.healTo, openingCards: l.openingCards, openingLand: l.openingLand, press: l.press, openingCreatures: l.openingCreatures }));
   const all = [...new Map(loadouts.flatMap((l) => l.relics).map((r) => [r.id, r])).values()];
   const printed = [...seats.map((s) => s.seat), ...all.map((r) => r.name)];
   const edition = ["[metadata]", "Code=RWR", "Date=2026-12-27", "Name=Roguewalker Relics", "Type=Other", "", "[cards]",
     ...printed.map((n, i) => `${i + 1} S ${n}`)].join("\n");
   const frames =
-    seats.map((s) => frame(fileOf(s.seat), seatScript(s.seat, s.life, s.relics, s.healTo, s.openingCards, s.openingLand))).join("") +
+    seats.map((s) => frame(fileOf(s.seat), seatScript(s.seat, s.life, s.relics, s.healTo, s.openingCards, s.openingLand, s.press, s.openingCreatures))).join("") +
     all.map((r) => frame(fileOf(r.name), relicScript(r))).join("") +
     frame("res/editions/Roguewalker Relics.txt", edition);
   const commanders = seats.map((s) => [s.seat, ...s.relics.map((r) => r.name)].map((name) => ({ identity: { name }, count: 1 })));

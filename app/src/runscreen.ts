@@ -12,7 +12,7 @@ import { planeById, enemyById, PLANES_PER_RUN, type Plane, type Enemy } from "./
 import type { StepKind, RewardConfig } from "./planes/types.ts";
 import { enemyLife, easeOf, PLAYER,
   run, planeOf, collectionOf, deckOf, fightEnemy, eventOf, eventChoices, chooseEvent, chooseRoute, takeReward, resolvePick,
-  pickable, buy, leaveShop, choosePlane, ackText, ackPack, ackDeck, ackRelic, openingPacks, deckSizeOk, DECK_RULES, type Run, type Pending, type ShopFull,
+  pickable, buy, leaveShop, choosePlane, ackText, ackPack, ackDeck, ackRelic, openingPacks, deckSizeOk, DECK_RULES, type Run, type Pending, type ShopFull, headStartText,
 } from "./run.ts";
 import type { PackWrap } from "./startpacks.ts";
 import { tokenPrints } from "./tokens.ts";
@@ -154,10 +154,10 @@ export class RunScreen {
         <div class="enc-tags">${this.tierTag(e, f.elite)}${this.dots(e.difficulty)}<span class="arch">${esc(e.archetype)}</span></div>
         <h2>${esc(e.name)}</h2><p class="enc-title">${esc(e.title)}</p>
         <p>${esc(e.blurb)}</p>
-        <div class="facts"><div><span>Their life</span><b>${life}</b></div><div><span>Your life</span><b>${myLife}</b><small>${myLife !== r.life ? "with relics and curses" : "carries over"}</small></div><div><span>Their colours</span><b>${[...e.colors].map((c) => COLOR_GLYPH[c]).join(" ")}</b><small>${e.deck.cards.reduce((n, c) => n + c.count, 0)} cards</small></div></div>
+        <div class="facts"><div><span>Their life</span><b>${life}</b><small>${esc(headStartText(e).toLowerCase())}</small></div><div><span>Your life</span><b>${myLife}</b><small>${myLife !== r.life ? "with relics and curses" : "carries over"}</small></div><div><span>Their colours</span><b>${[...e.colors].map((c) => COLOR_GLYPH[c]).join(" ")}</b><small>${e.deck.cards.reduce((n, c) => n + c.count, 0)} cards</small></div></div>
         ${extras}
         ${this.relicCardHtml(p.modifier, "Plane modifier")}
-        <p class="hint">You begin every duel with a basic land in play and ${PLAYER.openingCards === 1 ? "an extra card" : `${PLAYER.openingCards} extra cards`}. ${e.tier === "boss" ? "Beating the boss heals you to full." : "The life you have left carries over to the next fight."}</p>
+        <p class="hint">You begin every duel with ${PLAYER.openingCards === 1 ? "an extra card" : `${PLAYER.openingCards} extra cards`}. ${e.tier === "boss" ? "Beating the boss heals you to full." : "The life you have left carries over to the next fight."}</p>
         ${ok ? "" : `<p class="warn">Your deck has fewer than ${DECK_RULES.minDeck} cards. Open Collection & deck first.</p>`}
         <div class="sel-buttons"><button class="btn big" data-run="deck">Collection & deck</button><button class="btn primary big" data-run="fight" ${ok ? "" : "disabled"}>${e.tier === "boss" ? "Face the boss" : "Fight"}</button></div>
       </div>
@@ -179,7 +179,7 @@ export class RunScreen {
           <div class="enc-tags">${this.tierTag(e, o.elite)}${this.dots(e.difficulty)}</div>
           <h3>${esc(e.name)}</h3><p class="enc-title">${esc(e.title)}</p>
           <p>${esc(e.blurb)}</p>
-          <ul class="route-facts"><li>${enemyLife(e, easeOf(r, e).lifeDelta)} life · ${esc(e.archetype)}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw))}</li>${e.signature ? `<li>${esc(e.signature.name)}: ${esc(e.signature.text)}</li>` : ""}</ul>
+          <ul class="route-facts"><li>${enemyLife(e, easeOf(r, e).lifeDelta)} life · ${esc(e.archetype)}</li><li>${esc(headStartText(e))}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw))}</li>${e.signature ? `<li>${esc(e.signature.name)}: ${esc(e.signature.text)}</li>` : ""}</ul>
           <button class="btn ${o.elite ? "danger" : "primary"} big" data-run="route" data-elite="${o.elite ? 1 : 0}">${o.elite ? "Take the elite path" : "Take the safer path"}</button>
         </div>
       </div>`;

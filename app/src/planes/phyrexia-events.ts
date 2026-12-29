@@ -55,7 +55,7 @@ export const PHYREXIA_EVENTS: GameEvent[] = [
     art: { name: "Accorder Paladin", set: "MBS" },
     text: "Six people with spears stand around you, and a seventh is asking questions. So far your answers have been wrong. The question was how you are.",
     choices: [
-      { id: "fight", label: "Prove it the hard way", detail: "Fight The Mirran Resistance (13 life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.", run: (c) => { c.fight("mirran_resistance", { gold: [30, 30], curated: "rare" }, -4); return "\"Machines don't get angry,\" says the seventh, and lifts her spear. \"Show me.\""; } },
+      { id: "fight", label: "Prove it the hard way", detail: "Fight The Mirran Resistance (26 life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.", run: (c) => { c.fight("mirran_resistance", { gold: [30, 30], curated: "rare" }, -4); return "\"Machines don't get angry,\" says the seventh, and lifts her spear. \"Show me.\""; } },
       { id: "bleed", label: "Show them your blood", detail: "Lose 3 life. Choose one of three creatures in your colours.", blocked: tooWeak(3), run: (c) => { c.loseLife(3); c.offerCards({ from: "both", count: 3, power: [6, 8], filter: mine(c, isCreature), title: "Someone believes you" }); return "It's red. They all look at it for a long time. Then one of them packs a bag."; } },
       { id: "joke", label: "Tell a joke", detail: "Heal 5.", run: (c) => { c.heal(5); return "It's a terrible joke. Someone in the back row laughs until she cries. They lower the spears."; } },
     ],

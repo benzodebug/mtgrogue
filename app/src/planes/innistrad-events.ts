@@ -117,7 +117,7 @@ export const MORE_EVENTS: GameEvent[] = [
       { id: "rest", label: "Rest by the fire", detail: "Heal 6.", run: (c) => { c.heal(6); return "For one night somebody else keeps the watch."; } },
       { id: "stories", label: "Trade stories", detail: "Choose one of three creatures in your colours.",
         run: (c) => { c.offerCards({ from: "both", count: 3, power: [4, 7], filter: mine(c, isCreature), title: "Stories by the fire" }); return "They tell you what they've fought, and how it moved. You remember the best one."; } },
-      { id: "duel", label: "Accept the challenge", detail: "Fight Thalia's Cathars (10 life). Win: an Innistrad booster and 30 gold. Lose: the run ends.",
+      { id: "duel", label: "Accept the challenge", detail: "Fight Thalia's Cathars (12 life). Win: an Innistrad booster and 30 gold. Lose: the run ends.",
         run: (c) => { c.fight("thalia", { gold: [30, 30], pack: "normal" }, -6); return "The others form a circle. Nobody here holds back, not even in practice."; } },
     ],
   },

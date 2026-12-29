@@ -409,7 +409,7 @@ export const INNISTRAD: Plane = {
   accent: "#b4304a",
   ambient: "innistrad",
   modifier: CRIMSON_MOON,
-  ease: { first: { lifeDelta: -6, cutCards: 5 }, common: { lifeDelta: -4, cutCards: 4 }, elite: { lifeDelta: -4, cutCards: 3 }, boss: { lifeDelta: 0, cutCards: 0 } }, // the boss's own deck is made for the first plane
+  ease: { first: { lifeDelta: -6, cutCards: 5 }, common: { lifeDelta: -4, cutCards: 4 }, elite: { lifeDelta: -4, cutCards: 0 }, boss: { lifeDelta: 0, cutCards: 0 } }, // the boss's own deck is made for the first plane
 };
 export const INNISTRAD_EXTRA_RELICS = [...INNISTRAD_ELITE_RELICS, ...GRISELBRAND_RELICS, CRIMSON_MOON, VOLDAREN_FEAST, MIKAEUS_BLESSING, DEMONLORD_PACT, ...INNISTRAD_CURSES];
 export { relic as innistradRelic };

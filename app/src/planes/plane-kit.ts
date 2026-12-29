@@ -10,11 +10,12 @@ export const ELITE: RewardConfig = { gold: [45, 58], pack: "elite", curated: "el
 export const BOSS: RewardConfig = { gold: [90, 110] };
 export const STEPS: StepKind[] = ["fight", "event", "choice", "event", "shop", "boss", "bossReward", "next"];
 
-/** How much easier the enemies of an act are than their full decks (Plane.ease). */
+/** How much easier the enemies of an act are than their full decks (Plane.ease): the normal fights, which should be won about 90% of
+ *  the time. Elites and bosses play their full decks and should be won about half the time (user, 2026-12-29). */
 export const ACT_EASE: Record<1 | 2 | 3, Record<"first" | Tier, Ease>> = {
-  1: { first: { lifeDelta: -6, cutCards: 5 }, common: { lifeDelta: -4, cutCards: 4 }, elite: { lifeDelta: -4, cutCards: 3 }, boss: { lifeDelta: 0, cutCards: 0 } }, // (a first boss's deck is made for the first act)
-  2: { first: { lifeDelta: -3, cutCards: 3 }, common: { lifeDelta: -2, cutCards: 2 }, elite: { lifeDelta: -2, cutCards: 2 }, boss: { lifeDelta: -4, cutCards: 2 } },
-  3: { first: { lifeDelta: -2, cutCards: 2 }, common: { lifeDelta: -1, cutCards: 1 }, elite: { lifeDelta: -1, cutCards: 1 }, boss: { lifeDelta: -2, cutCards: 1 } },
+  1: { first: { lifeDelta: -6, cutCards: 5 }, common: { lifeDelta: -4, cutCards: 4 }, elite: { lifeDelta: -4, cutCards: 0 }, boss: { lifeDelta: 0, cutCards: 0 } },
+  2: { first: { lifeDelta: -3, cutCards: 3 }, common: { lifeDelta: -2, cutCards: 2 }, elite: { lifeDelta: -2, cutCards: 0 }, boss: { lifeDelta: -4, cutCards: 0 } },
+  3: { first: { lifeDelta: -2, cutCards: 2 }, common: { lifeDelta: -1, cutCards: 1 }, elite: { lifeDelta: -1, cutCards: 0 }, boss: { lifeDelta: -2, cutCards: 0 } },
 };
 
 type Art = { name: string; set: string };

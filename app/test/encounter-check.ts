@@ -15,7 +15,7 @@ import type { Relic } from "../src/relics.ts";
 import type { Decklist } from "../src/decks.ts";
 
 (globalThis as any).localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
-const { easedDeck, newRun, deckOf, toDecklist } = await import("../src/run.ts");
+const { headStart, enemyLife, easedDeck, newRun, deckOf, toDecklist } = await import("../src/run.ts");
 let seed = Number(process.env.RW_SEED ?? 1);
 // RW_PLANE=2: the deck (and relics) of a run that just beat the first plane, elite path, built by the game's own
 // deck suggestion from everything it gained on the way (test/later-deck.ts)
@@ -35,9 +35,9 @@ const chars = CHARACTERS.filter((c) => c.playable && (whoArg === "all" || c.id =
 // "<id>@first" plays the enemy as the plane's eased first fight (fewer life, strongest cards cut).
 const opponents: Opponent[] = PLANES.flatMap((p) => enemiesOf(p).flatMap((e) => {
   const seat = [p.modifier, ...(e.signature ? [e.signature] : []), ...(e.curses ?? [])];
-  const base = { id: e.id, name: e.name, tier: e.tier, life: e.life + p.ease[e.tier].lifeDelta, deck: easedDeck(e, p.ease[e.tier].cutCards), curses: seat };
+  const base = { id: e.id, name: e.name, tier: e.tier, life: enemyLife(e, p.ease[e.tier].lifeDelta), deck: easedDeck(e, p.ease[e.tier].cutCards), curses: seat, start: headStart(e) };
   return e.tier === "common"
-    ? [base, { ...base, id: e.id + "@first", name: e.name + " (first fight)", life: e.life + p.ease.first.lifeDelta, deck: easedDeck(e, p.ease.first.cutCards) }]
+    ? [base, { ...base, id: e.id + "@first", name: e.name + " (first fight)", life: enemyLife(e, p.ease.first.lifeDelta), deck: easedDeck(e, p.ease.first.cutCards) }]
     : [base];
 }));
 // "baseline": the white test deck at 20 life (the duel-test opponent), to compare the fights with

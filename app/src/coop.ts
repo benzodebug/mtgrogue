@@ -9,9 +9,10 @@ import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import { suggestDeck, type CardCounts } from "./cards.ts";
 import { toForgeDeck, type Decklist } from "./decks.ts";
 import { PLANES, enemyById } from "./planes/index.ts";
+import { neverBlocks } from "./cards.ts";
 import type { Enemy } from "./planes/types.ts";
 import { seatSetup, startingLifeOf, type Loadout, type Relic } from "./relics.ts";
-import { DECK_RULES, PLAYER, easedDeck, enemyLife, toDecklist } from "./run.ts";
+import { DECK_RULES, PLAYER, easedDeck, enemyLife, toDecklist, headStart } from "./run.ts";
 import { startingPacks } from "./startpacks.ts";
 
 /** A place at the table, in the engine's order: host, enemy, friend, enemy. */
@@ -170,8 +171,8 @@ export class Coop {
       const extra = (rs: Relic[]) => rs.reduce((n, r) => n + (r.startLife ?? 0), 0);
       const ours = TEAM_LIFE + extra(relics[0]) + extra(relics[1]), theirs = foes.reduce((n, e) => n + enemyLife(e, ease.lifeDelta), 0);
       // every seat card sets the team's whole life, so it doesn't matter whose comes first
-      const player = (rs: Relic[]): Loadout => ({ baseLife: ours - extra(rs), relics: rs, openingCards: PLAYER.openingCards, openingLand: PLAYER.openingLand });
-      const enemy = (e: Enemy, first: boolean): Loadout => ({ baseLife: theirs, relics: [...(first ? [plane.modifier] : []), ...(e.signature ? [e.signature] : [])] });
+      const player = (rs: Relic[]): Loadout => ({ baseLife: ours - extra(rs), relics: rs, openingCards: PLAYER.openingCards });
+      const enemy = (e: Enemy, first: boolean): Loadout => ({ baseLife: theirs, relics: [...(first ? [plane.modifier] : []), ...(e.signature ? [e.signature] : [])], press: neverBlocks(e.deck), ...headStart(e) });
       const loadouts = [player(relics[0]), enemy(foes[0], true), player(relics[1]), enemy(foes[1], false)];
       const decks = [a.deck, easedDeck(foes[0], ease.cutCards), b.deck, easedDeck(foes[1], ease.cutCards)];
       const twins = heroes[0] === heroes[1];

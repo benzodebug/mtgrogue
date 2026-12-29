@@ -6,10 +6,10 @@
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { toForgeDeck, type Decklist } from "../src/decks.ts";
 import { relicSetup, type Loadout, type Relic } from "../src/relics.ts";
-import { cardInfo } from "../src/cards.ts";
+import { cardInfo, neverBlocks } from "../src/cards.ts";
 import { tokenFace } from "../src/tokens.ts";
 
-export interface Opponent { id: string; name: string; tier: string; life: number; deck: Decklist; curses: Relic[] }
+export interface Opponent { id: string; name: string; tier: string; life: number; deck: Decklist; curses: Relic[]; /** What it starts with in play (headStart, run.ts). */ start?: Pick<Loadout, "openingLand" | "openingCreatures"> }
 const visible = (v: any) => v.zones.flatMap((z: any) => z.cards.filter((c: any) => c.visibility === "visible"));
 const zone = (v: any, owner: string, k: string) => v.zones.find((z: any) => z.ownerId === owner && z.zone === k)?.cards ?? [];
 const size = (c: any) => Number(c?.power ?? 0) + Number(c?.toughness ?? 0);
@@ -23,7 +23,7 @@ const flies = (c: any) => /\bflying\b/i.test([...(c.keywords ?? [])].join(" ") +
 /** Nothing of theirs that is untapped can block it. */
 const slipsBy = (c: any, blockers: any[]) => !blockers.length || /can't be blocked(?! (by|except))/i.test(textOf(c)) || (flies(c) && !blockers.some((b) => flies(b) || /reach/i.test(textOf(b))));
 
-export interface Result { won: boolean | null; turns: number; myLife: number; oppLife: number; unsupported: string[]; curseTriggers: number; attacks: number; /** Creatures on both sides and the bot's lands and hand when the duel ended. */ theirBoard: string[]; myBoard: string[]; myLands: number; myHand: number; myLibrary: number; note?: string }
+export interface Result { won: boolean | null; turns: number; myLife: number; oppLife: number; unsupported: string[]; curseTriggers: number; attacks: number; /** Creatures on both sides and the bot's lands and hand when the duel ended. */ theirBoard: string[]; myBoard: string[]; myLands: number; myHand: number; myLibrary: number; /** Pressure: creatures the AI sent, and creatures that could have gone, over all its turns. */ sent: number; ready: number; note?: string }
 
 export const tokensSeen = new Map<string, string>(), tokensAtStart = new Set<string>();
 export const evidence = new Map<string, number>();
@@ -31,7 +31,7 @@ const note = (k: string) => evidence.set(k, (evidence.get(k) ?? 0) + 1);
 
 export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSeconds: number): Promise<Result> {
   return new Promise(async (resolve) => {
-    const aiL: Loadout = { baseLife: opp.life, relics: opp.curses ?? [] };
+    const aiL: Loadout = { baseLife: opp.life, relics: opp.curses ?? [], press: process.env.RW_PRESS === "0" ? undefined : neverBlocks(opp.deck), ...opp.start }; // RW_PRESS=0: Forge's own AI, for comparison
     const watched = [...meL.relics, ...aiL.relics].map((x) => x.name);
     const { frames, myCommanders, aiCommanders } = relicSetup(meL, aiL);
     const me = { ...toForgeDeck(myDeck), format: "commander", commanders: myCommanders };
@@ -39,7 +39,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
     let asked: any = null, answered: any = null;
     let last: any = null, myId = "", oppId = "", done = false;
     let payKey = "", payTries = 0, attacks = 0, refused = 0, refusedTurn = 0;
-    const stackSeen = new Set<string>();
+    const stackSeen = new Set<string>(), sent = new Set<string>(), ready = new Set<string>();
     const table = (v: any) => [myId, oppId].map((o) => { const p = v.players.find((x: any) => x.id === o); return { life: p?.life ?? 0, tokens: zone(v, o, "battlefield").filter((c: any) => c.identity?.isToken).length, hand: v.zones.find((z: any) => z.ownerId === o && z.zone === "hand")?.count ?? 0, library: v.zones.find((z: any) => z.ownerId === o && z.zone === "library")?.count ?? 0 }; });
     let watching: { name: string; id: string; was: any } | null = null;
     const tries = new Map<string, number>();
@@ -55,7 +55,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
       done = true;
       const mine = last?.players.find((p: any) => p.id === myId), them = last?.players.find((p: any) => p.id === oppId);
       engine.dispose();
-      resolve({ won: null, turns: last?.turn ?? 0, myLife: mine?.life ?? -1, oppLife: them?.life ?? -1, unsupported: [...unsupported], curseTriggers: curseSeen.size, attacks, ...boards(), ...r });
+      resolve({ won: null, turns: last?.turn ?? 0, myLife: mine?.life ?? -1, oppLife: them?.life ?? -1, unsupported: [...unsupported], curseTriggers: curseSeen.size, attacks, sent: sent.size, ready: ready.size, ...boards(), ...r });
     };
 
     function decide(prompt: any): any {
@@ -210,6 +210,10 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
       onState(state: any) {
         const v = state.gameView; last = v;
         if (!myId) { myId = v.players.find((p: any) => p.isHuman)?.id; oppId = v.players.find((p: any) => !p.isHuman)?.id; }
+        if (v.activePlayerId === oppId) for (const c of zone(v, oppId, "battlefield").filter(isCreature)) {
+          if (c.isAttacking) sent.add(`${v.turn}|${c.id}`);
+          if (c.isAttacking || (v.step === "main1" && !c.tapped && !c.summoningSick)) ready.add(`${v.turn}|${c.id}`);
+        }
         for (const c of visible(v)) if (/unsupported/i.test(c.text || "")) unsupported.add(c.identity.name);
         for (const s of v.stack ?? []) if (curseNames.some((n) => JSON.stringify(s).includes(n))) curseSeen.add(s.id);
         for (const s of v.stack ?? []) {

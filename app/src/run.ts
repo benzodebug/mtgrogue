@@ -12,18 +12,25 @@ import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import type { Decklist } from "./decks.ts";
 import type { Loadout } from "./relics.ts";
 import { relicById } from "./relics.ts";
-import { cardInfo, isBasic, majorType, powerOf, setOf, suggestDeck, total, BASICS, type CardCounts } from "./cards.ts";
+import { cardInfo, neverBlocks, isBasic, majorType, powerOf, setOf, suggestDeck, total, BASICS, type CardCounts } from "./cards.ts";
 import { startingPacks, type PackWrap } from "./startpacks.ts";
 import { offerCards, poolOf, priceOf, relicPrice, upgradeOf, openPack, curatedOffer, bossOffer, pickRelic, identityOf, fitsIdentity } from "./rewards.ts";
 import type { Relic } from "./relics.ts";
 import { START_PLANE, PLANES_PER_RUN, planesOfAct, planeById, enemyById } from "./planes/index.ts";
-import type { Plane, Enemy, RewardConfig, StepKind, EventCtx, GameEvent } from "./planes/types.ts";
+import type { Plane, Enemy, Tier, RewardConfig, StepKind, EventCtx, GameEvent } from "./planes/types.ts";
 
 export const BASE_LIFE = 20;
 export const START_GOLD = 30;
 /** Deck rules (configurable here; the deckbuilder and the fight check use them). */
 /** What makes the player stronger than a plain duel would (tuned with test/winrate.ts). */
-export const PLAYER = { openingCards: 1, openingLand: true };
+export const PLAYER = { openingCards: 1 };
+/** What an enemy already has in play when the duel starts, by act: a land from its deck, and for elites and bosses creatures
+ *  (the most each may cost, cheapest first). */
+export const HEAD_START: Record<1 | 2 | 3, Record<Tier, number[]>> = {
+  1: { common: [], elite: [3], boss: [2, 3] }, 2: { common: [], elite: [3], boss: [2, 3] }, 3: { common: [], elite: [3], boss: [2, 3] },
+};
+export const headStart = (e: Enemy) => ({ openingLand: true, openingCreatures: HEAD_START[planeById(e.planeId)!.act][e.tier] });
+export const headStartText = (e: Enemy) => { const n = headStart(e).openingCreatures.length; return `Starts with a land${n ? ` and ${n > 1 ? `${n} creatures` : "a creature"}` : ""} in play`; };
 export const DECK_RULES = { minDeck: 30, maxCopies: 4 };
 /**
  * The shop step's stock and prices (gold). Cards: `cards` in all: `themed` hand-picked ones of the character
@@ -236,7 +243,9 @@ export function newRun(ch: Character, seed = (Math.random() * 2 ** 32) >>> 0, st
 // ---- steps ---------------------------------------------------------------------------------------------------------
 /** How much easier this enemy is right now (Plane.ease). */
 export const easeOf = (r: Run, e: Enemy) => planeOf(r).ease[r.step === 0 && e.tier === "common" ? "first" : e.tier];
-export const enemyLife = (e: Enemy, lifeDelta: number) => Math.max(5, e.life + lifeDelta);
+/** Every enemy has this many times the life written in its plane's file (user, 2026-12-29). */
+const ENEMY_LIFE = 2;
+export const enemyLife = (e: Enemy, lifeDelta: number) => ENEMY_LIFE * Math.max(5, e.life + lifeDelta);
 function fightPlan(r: Run, e: Enemy, opts: Partial<FightPlan> = {}): FightPlan {
   return { enemyId: e.id, elite: e.tier === "elite", ...easeOf(r, e), reward: e.reward, fromEvent: false, ...opts };
 }
@@ -365,8 +374,8 @@ export function chooseRoute(r: Run, elite: boolean) {
 export function duelSetup(r: Run, ch: Character) {
   const f = r.fight!, e = enemyById(f.enemyId)!, p = planeOf(r);
   const mine = [...r.relics, ...r.curses].map(relicById).filter((x): x is NonNullable<typeof x> => !!x);
-  const me: Loadout = { baseLife: r.life, relics: mine, openingCards: PLAYER.openingCards, openingLand: PLAYER.openingLand };
-  const ai: Loadout = { baseLife: enemyLife(e, f.lifeDelta), relics: [p.modifier, ...(e.signature ? [e.signature] : []), ...(e.curses ?? [])] };
+  const me: Loadout = { baseLife: r.life, relics: mine, openingCards: PLAYER.openingCards };
+  const ai: Loadout = { baseLife: enemyLife(e, f.lifeDelta), relics: [p.modifier, ...(e.signature ? [e.signature] : []), ...(e.curses ?? [])], press: neverBlocks(e.deck), ...headStart(e) };
   return { me, ai, myDeck: toDecklist(`${ch.name}'s deck`, deckOf(r)), theirDeck: easedDeck(e, f.cutCards), enemy: e };
 }
 

@@ -304,6 +304,6 @@ export const RAVNICA: Plane = {
   accent: "#c08a3e",
   ambient: "ravnica",
   modifier: FAVOUR,
-  ease: { first: { lifeDelta: -3, cutCards: 3 }, common: { lifeDelta: -2, cutCards: 2 }, elite: { lifeDelta: -2, cutCards: 2 }, boss: { lifeDelta: -4, cutCards: 2 } },
+  ease: { first: { lifeDelta: -3, cutCards: 3 }, common: { lifeDelta: -2, cutCards: 2 }, elite: { lifeDelta: -2, cutCards: 0 }, boss: { lifeDelta: -4, cutCards: 0 } },
 };
 export const RAVNICA_EXTRA_RELICS = [...RAVNICA_ELITE_RELICS, ...FIREMIND_RELICS, STOLEN_THOUGHTS, CARNIVAL, FIREMIND_OPENS, ...RAVNICA_CURSES];

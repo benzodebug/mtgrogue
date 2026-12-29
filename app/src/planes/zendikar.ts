@@ -298,6 +298,6 @@ export const ZENDIKAR: Plane = {
   accent: "#2f9e8f",
   ambient: "zendikar",
   modifier: ROIL,
-  ease: { first: { lifeDelta: -3, cutCards: 3 }, common: { lifeDelta: -2, cutCards: 2 }, elite: { lifeDelta: -2, cutCards: 2 }, boss: { lifeDelta: -4, cutCards: 2 } },
+  ease: { first: { lifeDelta: -3, cutCards: 3 }, common: { lifeDelta: -2, cutCards: 2 }, elite: { lifeDelta: -2, cutCards: 0 }, boss: { lifeDelta: -4, cutCards: 0 } },
 };
 export const ZENDIKAR_EXTRA_RELICS = [...ZENDIKAR_ELITE_RELICS, ...ULAMOG_RELICS, FALLEN_TOLL, WILD_LOCUS, PRISON_BREAKS, ...ZENDIKAR_CURSES];

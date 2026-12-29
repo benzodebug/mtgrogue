@@ -1082,7 +1082,7 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
   .hero-info { gap: 8px; padding: 12px 20px; }
   .sig-cards { --sig: 76px; margin: 4px 0 6px; }
 }
-@media (max-height: 760px) { .hero-info .hint { display: none; } .start-plane img { height: 24px; } .sig-cards { --sig: 64px; } .stack-top .card { --w: 128px !important; } .stack-top .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } }
+@media (max-height: 760px) { .hero-info .hint { display: none; } .hero-info .lobby .hint { display: block; } .start-plane img { height: 24px; } .sig-cards { --sig: 64px; } .stack-top .card { --w: 128px !important; } .stack-top .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } }
 @media (max-height: 700px) { .sel-head { display: none; } .hero-info { gap: 5px; padding: 8px 20px; } }
 /* narrow windows: picture above, text below */
 @media (max-width: 860px) {
