@@ -243,7 +243,9 @@ try {
           }
         }
         if (!over) { bad("first duel never ended"); break; }
-        await sleep(700);
+        // the window opens after the last blow's animation
+        for (let i = 0; i < 40 && !(await evalJs(`!!document.querySelector('#modal [data-do="toRun"]')`)); i++) await sleep(250);
+        if (!(await text("#modal"))) bad("no window after the duel");
         await shot("duel-over");
         console.log(`    game over turn ${over.turn}: winner ${over.winner}; ${over.lives.join(" vs ")} | window: ${await text("#modal")}`);
         await click('#modal [data-do="toRun"]');

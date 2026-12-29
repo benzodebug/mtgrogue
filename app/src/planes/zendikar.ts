@@ -229,7 +229,7 @@ const COMMONS: Enemy[] = [
   }),
   enemy({
     id: "thada", name: "Thada Adel's Tidecallers", title: "Merfolk thieves of the Halimar", tier: "common", archetype: "Merfolk tempo",
-    blurb: "Fliers and slippery merfolk that hit from where you can't block, while Paralyzing Grasp and Into the Roil slow you down.",
+    blurb: "Fliers and slippery merfolk that hit from where you can't block, while Paralyzing Grasp holds your best creature down.",
     portrait: { name: "Thada Adel, Acquisitor", set: "WWK" }, colors: "U", difficulty: 2, life: 18, reward: COMMON, environment: "depths",
     deck: deck("Thada Adel's Tidecallers", [["Island", 14], ["Welkin Tern", 3], ["Merfolk Observer", 2], ["Windrider Eel", 2], ["Thada Adel, Acquisitor", 1],
       ["Coralhelm Commander", 1], ["Merfolk Skyscout", 1], ["Merfolk Seastalkers", 1], ["Calcite Snapper", 1], ["Enclave Elite", 1], ["Frostwind Invoker", 1], ["Into the Roil", 1], ["Paralyzing Grasp", 1]]),
@@ -298,6 +298,6 @@ export const ZENDIKAR: Plane = {
   accent: "#2f9e8f",
   ambient: "zendikar",
   modifier: ROIL,
-  firstFight: { lifeDelta: -2, cutCards: 2 },
+  ease: { first: { lifeDelta: -3, cutCards: 3 }, common: { lifeDelta: -2, cutCards: 2 }, elite: { lifeDelta: -2, cutCards: 2 }, boss: { lifeDelta: -4, cutCards: 2 } },
 };
 export const ZENDIKAR_EXTRA_RELICS = [...ZENDIKAR_ELITE_RELICS, ...ULAMOG_RELICS, FALLEN_TOLL, WILD_LOCUS, PRISON_BREAKS, ...ZENDIKAR_CURSES];

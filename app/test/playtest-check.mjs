@@ -113,7 +113,7 @@ try {
   await shot("won");
   await click('#modal [data-do="toRun"]'); await sleep(300);
   s = await evalJs("(() => { const r = window.__rw.run(); return { screen: document.body.dataset.screen, q: r.queue.map(x => x.kind), life: r.life, fights: r.stats.fights, fight: !!r.fight, result: r.result ?? null }; })()");
-  check(s.screen === "run" && s.fights === 1 && s.q[0] === "pack" && s.life === Math.min(20, life) && !s.result, `the rewards follow and life carries over (${JSON.stringify(s)})`);
+  check(s.screen === "run" && s.fights === 1 && s.q[0] === "pack" && s.life === Math.min(20, life + 6) && !s.result, `the rewards follow, with life ${life} healed by 6 (${JSON.stringify(s)})`);
 
   // the next duel, with the option off
   await evalJs('document.querySelector("#playtestOn").click()');

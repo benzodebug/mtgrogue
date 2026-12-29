@@ -42,8 +42,12 @@ export const RELICS: Record<string, Relic> = {
     id: "hearthward_pendant",
     name: "Hearthward Pendant",
     rarity: "S",
-    text: "You start each duel with 3 extra life.",
+    text: "You start each duel with 3 extra life. At the beginning of your upkeep, you gain 1 life.",
     startLife: 3,
+    script: [
+      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ TrigGain | TriggerDescription$ At the beginning of your upkeep, you gain 1 life.",
+      "SVar:TrigGain:DB$ GainLife | Defined$ You | LifeAmount$ 1",
+    ],
     glyph: "♥",
   },
   // Jace. "At the beginning of the game" triggers resolve after mulligans, before turn 1.
@@ -173,8 +177,9 @@ const frame = (path: string, body: string) => `${path}\0${body}\0`;
 function relicScript(r: Relic) {
   return ["Name:" + r.name, "ManaCost:no cost", "Types:Artifact", ...(r.script ?? []), "Oracle:" + r.text].join("\n");
 }
-function seatScript(name: string, life: number, relics: Relic[], healTo?: number) {
-  const steps = [`DB$ SetLife | Defined$ You | LifeAmount$ ${life}`, ...relics.flatMap((r) => r.setup ?? [])];
+const LAND_IN_PLAY = "DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic+YouOwn | ChangeNum$ 1";
+function seatScript(name: string, life: number, relics: Relic[], healTo?: number, openingCards = 0, openingLand = false) {
+  const steps = [`DB$ SetLife | Defined$ You | LifeAmount$ ${life}`, ...(openingLand ? [LAND_IN_PLAY] : []), ...(openingCards ? [`DB$ Draw | Defined$ You | NumCards$ ${openingCards}`] : []), ...relics.flatMap((r) => r.setup ?? [])];
   const svar = (n: number) => (n === 0 ? "TrigLife" : `RWSetup${n}`);
   return [
     "Name:" + name, "ManaCost:no cost", "Types:Artifact",
@@ -189,6 +194,10 @@ function seatScript(name: string, life: number, relics: Relic[], healTo?: number
 export interface Loadout {
   baseLife: number;
   relics: Relic[];
+  /** Extra cards in the opening hand (drawn once mulligans are done). */
+  openingCards?: number;
+  /** Starts with a basic land from the library on the battlefield. */
+  openingLand?: boolean;
   /** Playtesting: the life the "Heal to full" button heals to (left out: the button can't work in this duel). */
   healTo?: number;
 }
@@ -201,15 +210,15 @@ export const startingLifeOf = (l: Loadout) => Math.max(1, l.baseLife + l.relics.
  */
 export function relicSetup(me: Loadout, ai: Loadout) {
   const seats = [
-    { seat: SEAT_NAMES[0], life: startingLifeOf(me), relics: me.relics, healTo: me.healTo },
-    { seat: SEAT_NAMES[1], life: startingLifeOf(ai), relics: ai.relics, healTo: undefined },
+    { seat: SEAT_NAMES[0], life: startingLifeOf(me), relics: me.relics, healTo: me.healTo, openingCards: me.openingCards, openingLand: me.openingLand },
+    { seat: SEAT_NAMES[1], life: startingLifeOf(ai), relics: ai.relics, healTo: undefined, openingCards: ai.openingCards, openingLand: ai.openingLand },
   ];
   const all = [...new Map([...me.relics, ...ai.relics].map((r) => [r.id, r])).values()];
   const printed = [...SEAT_NAMES, ...all.map((r) => r.name)];
   const edition = ["[metadata]", "Code=RWR", "Date=2026-12-27", "Name=Roguewalker Relics", "Type=Other", "", "[cards]",
     ...printed.map((n, i) => `${i + 1} S ${n}`)].join("\n");
   const frames =
-    seats.map((s) => frame(fileOf(s.seat), seatScript(s.seat, s.life, s.relics, s.healTo))).join("") +
+    seats.map((s) => frame(fileOf(s.seat), seatScript(s.seat, s.life, s.relics, s.healTo, s.openingCards, s.openingLand))).join("") +
     all.map((r) => frame(fileOf(r.name), relicScript(r))).join("") +
     frame("res/editions/Roguewalker Relics.txt", edition);
   const commanders = seats.map((s) => [s.seat, ...s.relics.map((r) => r.name)].map((name) => ({ identity: { name }, count: 1 })));

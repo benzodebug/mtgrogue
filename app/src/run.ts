@@ -22,6 +22,8 @@ import type { Plane, Enemy, RewardConfig, StepKind, EventCtx, GameEvent } from "
 export const BASE_LIFE = 20;
 export const START_GOLD = 30;
 /** Deck rules (configurable here; the deckbuilder and the fight check use them). */
+/** What makes the player stronger than a plain duel would (tuned with test/winrate.ts). */
+export const PLAYER = { openingCards: 1, openingLand: true, healAfterWin: 6 };
 export const DECK_RULES = { minDeck: 30, maxCopies: 4 };
 /**
  * The shop step's stock and prices (gold). Cards: `cards` in all: `themed` hand-picked ones of the character
@@ -231,8 +233,11 @@ export function newRun(ch: Character, seed = (Math.random() * 2 ** 32) >>> 0): R
 }
 
 // ---- steps ---------------------------------------------------------------------------------------------------------
+/** How much easier this enemy is right now (Plane.ease). */
+export const easeOf = (r: Run, e: Enemy) => planeOf(r).ease[r.step === 0 && e.tier === "common" ? "first" : e.tier];
+export const enemyLife = (e: Enemy, lifeDelta: number) => Math.max(5, e.life + lifeDelta);
 function fightPlan(r: Run, e: Enemy, opts: Partial<FightPlan> = {}): FightPlan {
-  return { enemyId: e.id, elite: e.tier === "elite", lifeDelta: 0, cutCards: 0, reward: e.reward, fromEvent: false, ...opts };
+  return { enemyId: e.id, elite: e.tier === "elite", ...easeOf(r, e), reward: e.reward, fromEvent: false, ...opts };
 }
 function freshEnemies(r: Run, list: Enemy[]) {
   const fresh = list.filter((e) => !r.seen.includes(e.id));
@@ -249,8 +254,7 @@ function enterStep(r: Run) {
     const e = pickOne(freshEnemies(r, p.commonEnemies), rnd)!;
     r.node.enemyId = e.id;
     r.seen.push(e.id);
-    const first = r.step === 0;
-    r.fight = fightPlan(r, e, first ? { lifeDelta: p.firstFight.lifeDelta, cutCards: p.firstFight.cutCards } : {});
+    r.fight = fightPlan(r, e);
   } else if (kind === "event") {
     const slot = eventSlot(r);
     const pool = p.events.filter((ev) => ev.slots.includes(slot) && !r.seen.includes(ev.id));
@@ -362,15 +366,15 @@ export function chooseRoute(r: Run, elite: boolean) {
 export function duelSetup(r: Run, ch: Character) {
   const f = r.fight!, e = enemyById(f.enemyId)!, p = planeOf(r);
   const mine = [...r.relics, ...r.curses].map(relicById).filter((x): x is NonNullable<typeof x> => !!x);
-  const me: Loadout = { baseLife: r.life, relics: mine };
-  const ai: Loadout = { baseLife: Math.max(5, e.life + f.lifeDelta), relics: [p.modifier, ...(e.signature ? [e.signature] : []), ...(e.curses ?? [])] };
+  const me: Loadout = { baseLife: r.life, relics: mine, openingCards: PLAYER.openingCards, openingLand: PLAYER.openingLand };
+  const ai: Loadout = { baseLife: enemyLife(e, f.lifeDelta), relics: [p.modifier, ...(e.signature ? [e.signature] : []), ...(e.curses ?? [])] };
   return { me, ai, myDeck: toDecklist(`${ch.name}'s deck`, deckOf(r)), theirDeck: easedDeck(e, f.cutCards), enemy: e };
 }
 
-/** An enemy's deck with its strongest cards swapped for basic lands (the plane's first fight). */
+/** An enemy's deck with its strongest cards swapped for basic lands. The card it's named after stays. */
 export function easedDeck(e: Enemy, cut: number): Decklist {
   if (!cut) return e.deck;
-  const copies = e.deck.cards.flatMap((c) => (majorType(cardInfo(c.name)?.type ?? "") === "Land" ? [] : Array<string>(c.count).fill(c.name)));
+  const copies = e.deck.cards.flatMap((c) => (majorType(cardInfo(c.name)?.type ?? "") === "Land" || c.name === e.portrait.name ? [] : Array<string>(c.count).fill(c.name)));
   const gone = copies.sort((a, b) => powerOf(b) - powerOf(a) || (cardInfo(b)?.cmc ?? 0) - (cardInfo(a)?.cmc ?? 0)).slice(0, cut);
   const m = new Map(e.deck.cards.map((c) => [c.name, c.count]));
   for (const g of gone) m.set(g, m.get(g)! - 1);
@@ -399,11 +403,11 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number) {
   r.stats.fights++;
   if (e.tier === "elite") r.stats.elites++;
   if (e.tier === "boss") r.stats.bosses++;
-  r.life = e.tier === "boss" ? r.maxLife : Math.min(r.maxLife, lifeLeft);
+  r.life = e.tier === "boss" ? r.maxLife : Math.min(r.maxLife, lifeLeft + PLAYER.healAfterWin);
   const gold = Math.round(f.reward.gold[0] + rnd() * (f.reward.gold[1] - f.reward.gold[0]));
   r.gold += gold;
   r.stats.gold += gold;
-  tell(r, `Beat ${e.name}${e.tier === "boss" ? " and healed to full" : ` with ${Math.max(0, lifeLeft)} life left`}.`);
+  tell(r, `Beat ${e.name}${e.tier === "boss" ? " and healed to full" : ` with ${Math.max(0, lifeLeft)} life left, rested to ${r.life}`}.`);
   // the rewards: a booster (straight into the collection), a curated pick, and for elites a relic, always
   const tier = f.reward.relic === "elite" ? "elite" : "normal";
   let packCards: string[] = [];
@@ -580,7 +584,7 @@ export function eventCtx(r: Run): EventCtx {
     removeCurse: () => { const id = r.curses.shift(); return id ? relicById(id)?.name ?? id : null; },
     fight: (enemyId, reward, lifeDelta = 0) => {
       const e = enemyById(enemyId);
-      if (e) { r.fight = fightPlan(r, e, { reward, lifeDelta, fromEvent: true, elite: false }); r.seen.push(e.id); }
+      if (e) { r.fight = fightPlan(r, e, { reward, lifeDelta: easeOf(r, e).lifeDelta + lifeDelta, fromEvent: true, elite: false }); r.seen.push(e.id); }
     },
     cardsWhere: (filter) => poolOf(p, "plane").filter(filter),
   };

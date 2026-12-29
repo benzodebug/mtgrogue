@@ -1,0 +1,91 @@
+// Browser check of the relics on the duel plate (built game, launcher, headless Chrome): with 1, 6, 8 and 13 relics, at
+// three window sizes, every medallion must be inside its seat and the board, and none may touch another, the name or the
+// piles. Also that a duel opens with the extra card and the basic land in play.
+// Screenshots: test/out/relics-*.png.   Run: npx vite build; node test/relic-check.mjs
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { INNISTRAD } from "../src/planes/innistrad.ts";
+import { RELICS } from "../src/relics.ts";
+
+const out = path.resolve("test/out");
+fs.mkdirSync(out, { recursive: true });
+const CHROME = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find((p) => fs.existsSync(p));
+const PORT = 8159, DBG = 9359;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ids = [...new Set([...INNISTRAD.relicPool, ...INNISTRAD.rewards.eliteRelics, ...Object.values(RELICS)].map((r) => r.id))];
+
+const server = spawn(process.execPath, ["launcher/serve.mjs", String(PORT)], { stdio: "ignore", env: { ...process.env, RW_NO_OPEN: "1" } });
+const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-relic")}`, "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+let exit = 1;
+const problems = [];
+const check = (ok, s) => { console.log(ok ? "ok      " : "PROBLEM ", s); if (!ok) problems.push(s); };
+try {
+  let target;
+  for (let i = 0; i < 60 && !target; i++) { await sleep(250); try { target = (await (await fetch(`http://127.0.0.1:${DBG}/json/list`)).json()).find((t) => t.type === "page"); } catch { /* not up yet */ } }
+  const ws = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r) => ws.addEventListener("open", r));
+  let id = 0;
+  const pending = new Map();
+  ws.addEventListener("message", (m) => { const d = JSON.parse(m.data); if (d.id && pending.has(d.id)) { pending.get(d.id)(d); pending.delete(d.id); } });
+  const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+  const evalJs = async (e) => { const r = await send("Runtime.evaluate", { expression: e, awaitPromise: true, returnByValue: true }); if (r.result?.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0, 400)); return r.result?.result?.value; };
+  const until = async (e, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) if (await evalJs(e).catch(() => false)) return true; return false; };
+  const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
+  const load = async (change) => {
+    await evalJs(`(() => { const r = window.__rw.run(); (${change})(r); localStorage.setItem("rw.run2", JSON.stringify(r)); window.__old = 1; location.reload(); })()`);
+    if (!(await until(`!window.__old && !!window.__rw?.run() && document.body.dataset.screen === "run"`))) check(false, "the run loads");
+  };
+  await send("Page.enable"); await send("Runtime.enable");
+  await size(1500, 950);
+  for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
+  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await until("!!window.__rw");
+  await evalJs(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
+  await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
+  await evalJs(`document.querySelector('[data-do="pick"][data-id="liliana"]').click(); document.querySelector('[data-do="begin"]').click()`);
+  await until("!!window.__rw.run()");
+  const packs = `(() => { for (let i = 0; i < 40 && window.__rw.run().queue.length; i++) for (const s of ['[data-run="openPack"]', '[data-run="ackPack"]', '[data-run="ackDeck"]']) document.querySelector(s)?.click(); })()`;
+  await evalJs(packs); await load("(r) => {}"); await evalJs(packs);
+
+  const MEASURE = `(() => {
+    const R = (e) => { const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top, b: b.bottom }; };
+    const hit = (a, b) => a.l < b.r - .5 && b.l < a.r - .5 && a.t < b.b - .5 && b.t < a.b - .5;
+    const board = R(document.querySelector(".board"));
+    return [...document.querySelectorAll(".seat")].map((seat) => {
+      const s = R(seat), dots = [...seat.querySelectorAll(".relic")].map(R), rest = [".pname", ".piles", ".life"].map((q) => R(seat.querySelector(q))), plate = R(seat.querySelector(".plate"));
+      const wrong = [];
+      dots.forEach((d, i) => {
+        if (d.l < s.l || d.r > s.r || d.l < board.l || d.r > board.r) wrong.push("medallion " + i + " sticks out sideways");
+        if (d.t < s.t || d.b > s.b) wrong.push("medallion " + i + " is above or below its seat");
+        dots.slice(i + 1).forEach((e) => { if (hit(d, e)) wrong.push("medallions overlap"); });
+        rest.forEach((e) => { if (hit(d, e)) wrong.push("medallion on the name, life or piles"); });
+      });
+      return { side: seat.className, n: dots.length, wrong: [...new Set(wrong)], spare: Math.round((s.b - s.t) - (plate.b - plate.t)) };
+    });
+  })()`;
+  for (const n of [1, 6, 8, 13]) {
+    const set = ids.slice(0, n);
+    await size(1500, 950);
+    await load(`(r) => { r.queue = []; r.result = null; r.curses = []; r.relics = ${JSON.stringify(set)}; }`);
+    await evalJs(`document.querySelector('[data-run="fight"]').click()`);
+    if (!(await until('window.__rw.duel.prompt?.input.type === "mulligan"', 40000))) { check(false, `${n} relics: the duel starts`); continue; }
+    const hand = await evalJs(`window.__rw.duel.zone(window.__rw.duel.me.id, "hand")?.count`);
+    for (const [w, h] of [[1920, 1080], [1500, 950], [1366, 768], [1280, 720]]) {
+      await size(w, h); await sleep(250);
+      for (const p of await evalJs(MEASURE)) check(!p.wrong.length, `${n} relics, ${w}x${h}, ${p.side}: ${p.n} medallions ${p.wrong.join("; ")} (room to spare ${p.spare}px)`);
+      const r = await send("Page.captureScreenshot", { format: "png" });
+      fs.writeFileSync(path.join(out, `relics-${n}-${w}.png`), Buffer.from(r.result.data, "base64"));
+    }
+    if (n === 1) {
+      await evalJs(`document.querySelector('[data-do="keep"]').click()`);
+      await until("window.__rw.duel.lifeIsSet(window.__rw.duel.me.id) && window.__rw.duel.view.turn > 0", 20000); await sleep(500);
+      const s = await evalJs(`(() => { const d = window.__rw.duel, z = (n) => d.zone(d.me.id, n); return { hand: z("hand").count, lib: z("library").count, board: (z("battlefield")?.cards ?? []).map((c) => c.identity.name), turn: d.view.turn, mine: d.view.activePlayerId === d.me.id, log: document.querySelector("#log").innerText.slice(0, 500) }; })()`);
+      console.log("after keeping", hand, JSON.stringify(s));
+      check(s.board.length === 1 && s.hand >= hand + 1, "the duel opens with a land in play and an extra card");
+    }
+  }
+  console.log(problems.length ? `${problems.length} PROBLEMS` : "relics OK");
+  exit = problems.length ? 2 : 0;
+  ws.close();
+} finally { chrome.kill(); server.kill(); process.exit(exit); }

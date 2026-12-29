@@ -7,6 +7,7 @@ import { Duel, isVisible, type LogEntry } from "./duel.ts";
 import { WHITE_TEST_DECK } from "./decks.ts";
 import { CHARACTERS, type Character } from "./characters.ts";
 import { relicByName, startingLifeOf, type Loadout } from "./relics.ts";
+import { START } from "./startpacks.ts";
 import { DeckScreen } from "./deckbuilder.ts";
 import { BoardFx, type Snap, type Beats } from "./fx.ts";
 import { Arena } from "./atmosphere.ts";
@@ -122,7 +123,7 @@ function renderSelect() {
         </div>
         ${relic ? `<div class="relic-card"><div class="medal">${esc(relic.glyph)}</div><div><span class="tag">Starter relic</span><b>${esc(relic.name)}</b><p>${esc(relic.text)}</p></div></div>` : ""}
         <div class="signature"><span class="tag">Signature cards <small>(always yours)</small></span><div class="sig-cards">${signature}</div>
-          <p class="hint">Each run you open 2 ${esc(ch.pack.name)}s, 2 boosters from Magic's first sets and 1 ${esc(PLANES[0].rewards.packs.normal.name)}, then build your deck from what you find.</p></div>
+          <p class="hint">Each run you open ${START.own} ${esc(ch.pack.name)}s, ${START.early} from Magic's first sets and 1 ${esc(PLANES[0].rewards.packs.normal.name)}, then build your deck from what you find.</p></div>
         <p class="hint">First stop: ${esc(PLANES[0].name)}, ${esc(PLANES[0].tagline.toLowerCase())}.</p>
         <div class="sel-buttons">
           ${openRun ? `<button class="btn big" data-do="continueRun">Continue ${esc(CHARACTERS.find((c) => c.id === openRun.charId)?.name ?? "")}'s run</button>` : ""}
@@ -515,7 +516,8 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
   // your avatar is your planeswalker; a run's opponent has the art of a card from its deck
   const ch = side === "me" ? ui.character : null;
   const art = ch ? artCrop(ch.portrait.name, ch.portrait.set) : side === "them" && ui.opponent ? artCrop(ui.opponent.portrait.name, ui.opponent.portrait.set) : null;
-  const relics = duel.relicCards(p.id).map((c) => {
+  const relicCards = duel.relicCards(p.id);
+  const relics = relicCards.map((c) => {
     const r = relicByName(c.identity.name);
     return `<div class="relic ${r?.curse ? "curse" : ""} ${r?.kind ?? ""}" data-card="${esc(c.id)}" title="${esc(c.identity.name)}: ${esc(r?.text ?? c.text)}">${esc(r?.glyph ?? "✦")}</div>`;
   }).join("");
@@ -523,7 +525,7 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
     <div class="avatar">${art ? `<img src="${esc(art)}" alt="">` : `<span>☀</span>`}</div>
     <div class="life ${life <= 5 ? "hurt" : ""}">${lifeHeld.get(p.id) ?? life}</div>
     <div class="pname">${esc(ch ? ch.name : side === "me" ? "You" : p.name)}</div>
-    <div class="relics">${relics}</div>
+    <div class="relics ${relicCards.length > 8 ? "many" : ""}">${relics}</div>
     <div class="piles">${piles}</div>
     <div class="handcount">${side === "them" ? `Hand ${handCount}` : ""}${pool ? ` · Mana ${esc(pool)}` : ""}</div>
   </div>`;
@@ -772,7 +774,7 @@ function renderModal() {
       // in a run: the result is final (no replay); Continue goes to the reward or the run's end
       const life = duel.me ? shownLife(duel.me) : 0;
       const msg = win
-        ? (ui.opponent!.tier === "boss" ? `You beat ${esc(ui.opponent!.name)}! Your life is back to ${r.maxLife}.` : `You beat ${esc(ui.opponent!.name)} with ${life} life left${life > r.maxLife ? ` (down to ${r.maxLife} after the duel)` : ""}.`)
+        ? (ui.opponent!.tier === "boss" ? `You beat ${esc(ui.opponent!.name)}! Your life is back to ${r.maxLife}.` : `You beat ${esc(ui.opponent!.name)} with ${life} life left.${r.life > life ? ` A rest brings you back to ${r.life}.` : ` You carry on at ${r.life}.`}`)
         : `${esc(ui.opponent!.name)} won. The run is over.`;
       html = `<h2>${win ? "Victory!" : "Defeat"}</h2><p>${msg} Turn ${v.turn}.</p>
         <div class="buttons"><button class="btn" data-do="closeModal">Look at the board</button><button class="btn primary" data-do="toRun">Continue</button></div>`;

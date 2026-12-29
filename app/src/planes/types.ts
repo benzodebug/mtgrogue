@@ -66,6 +66,8 @@ export interface PlaneRewards {
   bossRelics: Record<string, Relic[]>;
 }
 
+export interface Ease { lifeDelta: number; cutCards: number }
+
 /** A battlefield backdrop: card art (any set Scryfall knows) plus a tint and fog strength. */
 export interface Environment { name: string; art: { name: string; set: string }; tint: string; fog: number }
 
@@ -137,8 +139,9 @@ export interface Plane {
   ambient?: string;
   /** On both sides of every duel on this plane. */
   modifier: Relic;
-  /** The first fight of the plane is eased: less life and its strongest cards swapped for lands. */
-  firstFight: { lifeDelta: number; cutCards: number };
+  /** How much easier the enemies are here than their full decks: less life, and their strongest cards (never the one they're
+   *  named after) swapped for lands. Tuned with test/winrate.ts. */
+  ease: Record<"first" | Tier, Ease>;
 }
 
 // ---- events ------------------------------------------------------------------------------------------------------

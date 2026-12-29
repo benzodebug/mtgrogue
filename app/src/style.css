@@ -478,7 +478,16 @@ body[data-screen="duel"] .status { visibility: hidden; }
 
 /* ---- relics on the table --------------------------------------------------------------------------------------- */
 .avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
-.plate .relics { display: flex; gap: 5px; min-height: 26px; }
+/* centred rows of four; more than eight are drawn smaller, five to a row, so the plate keeps its width and the piles their place */
+.plate .relics { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; width: 134px; min-height: 26px; padding: 3px 0; }
+/* short windows: a smaller portrait, so the enemy's plate fits its space */
+@media (max-height: 820px) {
+  .plate { gap: 2px; padding: 4px; }
+  .plate .avatar { width: 54px; height: 54px; }
+  .plate .life { margin-top: -16px; font-size: 22px; }
+}
+.plate .relics.many { gap: 7px; }
+.plate .relics.many .relic { width: 20px; height: 20px; font-size: 11px; }
 .relic, .medal {
   display: grid; place-items: center; border-radius: 50%; color: #4a2c06;
   background: radial-gradient(circle at 35% 30%, #fff4c9, #e3b45a 55%, #8a6224);
@@ -533,7 +542,7 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 .run-life.hurt { color: #ff7a6b; }
 .run-gold { font: 700 20px var(--display); color: var(--gold-hi); }
 .run-deck { font: 700 16px var(--display); color: var(--text); }
-.run-relics { flex: 1 1 300px; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.run-relics { flex: 1 1 200px; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .run-relics .rchip { flex: none; }
 .run-buttons { margin-left: auto; display: flex; gap: 8px; }
 
@@ -929,6 +938,7 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
   .hero-info { gap: 8px; padding: 12px 20px; }
   .sig-cards { margin: 4px 0 6px; } .sig-card { flex-basis: 76px; }
 }
+@media (max-height: 760px) { .sig-card { flex-basis: 64px; } }
 @media (max-height: 700px) { .sel-head, .hero-info > .hint { display: none; } }
 /* narrow windows: picture above, text below */
 @media (max-width: 860px) {

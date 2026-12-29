@@ -19,10 +19,9 @@ const deck = (name: string, cards: [string, number][]): Decklist => {
 // ---- the plane modifier, relics, curse, enemy abilities ------------------------------------------------------
 const CRIMSON_MOON: Relic = {
   id: "crimson_moon", name: "Night of the Crimson Moon", rarity: "S", kind: "plane", glyph: "☾",
-  text: "Innistrad: all Vampires get +1/+0 and all Zombies get +0/+1 (yours too).",
+  text: "Innistrad: all Vampires get +1/+0 (yours too).",
   script: [
     "S:Mode$ Continuous | Affected$ Creature.Vampire | AddPower$ 1 | EffectZone$ Command | Description$ All Vampires get +1/+0.",
-    "S:Mode$ Continuous | Affected$ Creature.Zombie | AddToughness$ 1 | EffectZone$ Command | Description$ All Zombies get +0/+1.",
   ],
 };
 
@@ -130,11 +129,11 @@ const MIKAEUS_BLESSING: Relic = {
 // The boss's second phase: once, when it drops to 10 life or less (then the ability leaves the table).
 const DEMONLORD_PACT: Relic = {
   id: "demonlord_pact", name: "Pact of the Demonlord", rarity: "S", kind: "signature", glyph: "⛧",
-  text: "Second phase: the first time Griselbrand's master is at 10 life or less, they draw two cards and a creature card returns from their graveyard to the battlefield.",
+  text: "Second phase: the first time Griselbrand's master is at 10 life or less, they draw a card and a creature card returns from their graveyard to the battlefield.",
   script: [
-    "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Command | LifeTotal$ You | LifeAmount$ LE10 | CheckSVar$ Spent | SVarCompare$ EQ0 | Execute$ TrigPact | TriggerDescription$ When you're at 10 life or less for the first time, draw two cards and return a creature card from your graveyard to the battlefield.",
+    "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Command | LifeTotal$ You | LifeAmount$ LE10 | CheckSVar$ Spent | SVarCompare$ EQ0 | Execute$ TrigPact | TriggerDescription$ When you're at 10 life or less for the first time, draw a card and return a creature card from your graveyard to the battlefield.",
     "SVar:TrigPact:DB$ StoreSVar | SVar$ Spent | Type$ Number | Expression$ 1 | SubAbility$ DBDraw",
-    "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | SubAbility$ DBReturn",
+    "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBReturn",
     "SVar:DBReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature.YouOwn | ChangeNum$ 1 | Hidden$ True | Mandatory$ True",
     "SVar:Spent:Number$0",
   ],
@@ -229,9 +228,9 @@ const enemy = (e: Omit<Enemy, "planeId">): Enemy => ({ ...e, planeId: P });
 const COMMONS: Enemy[] = [
   enemy({
     id: "gisa", name: "Gisa's Ghoulhorde", title: "The ghoulcaller's shambling army", tier: "common", archetype: "Zombie swarm",
-    blurb: "Cheap Zombies that keep coming back: Gravecrawler, Ghoulraiser and Moan of the Unhallowed refill the ranks from the graveyard.",
+    blurb: "Cheap Zombies that keep coming back: Gravecrawler and Ghoulraiser refill the ranks from the graveyard.",
     portrait: { name: "Ghoulcaller Gisa", set: "C14" }, colors: "B", difficulty: 1, life: 16, reward: COMMON, environment: "cemetery",    deck: deck("Gisa's Ghoulhorde", [["Swamp", 14], ["Diregraf Ghoul", 3], ["Walking Corpse", 3], ["Typhoid Rats", 2], ["Ghoulraiser", 2],
-      ["Gravecrawler", 2], ["Crypt Creeper", 1], ["Moan of the Unhallowed", 2], ["Dead Weight", 1]]),
+      ["Gravecrawler", 2], ["Crypt Creeper", 2], ["Moan of the Unhallowed", 1], ["Dead Weight", 1]]),
   }),
   enemy({
     id: "geralf", name: "Geralf's Stitchworks", title: "The stitcher's patchwork horrors", tier: "common", archetype: "Self-mill skaabs",
@@ -241,7 +240,7 @@ const COMMONS: Enemy[] = [
   }),
   enemy({
     id: "thalia", name: "Thalia's Cathars", title: "Thraben's monster hunters", tier: "common", archetype: "Humans and spirits",
-    blurb: "Small humans and flying spirits; Smite the Monstrous and Fiend Hunter deal with your biggest creature.",
+    blurb: "Small humans who leave flying spirits behind when they die. Fiend Hunter takes away your best creature until you kill him.",
     portrait: { name: "Thalia, Guardian of Thraben", set: "DKA" }, colors: "W", difficulty: 2, life: 16, reward: COMMON, environment: "village",
     deck: deck("Thalia's Cathars", [["Plains", 14], ["Doomed Traveler", 3], ["Chapel Geist", 2], ["Voiceless Spirit", 2], ["Avacynian Priest", 2],
       ["Elder Cathar", 1], ["Slayer of the Wicked", 1], ["Thalia, Guardian of Thraben", 1], ["Fiend Hunter", 1], ["Smite the Monstrous", 1],
@@ -267,21 +266,20 @@ const ELITES: Enemy[] = [
   }),
   enemy({
     id: "mikaeus", name: "Mikaeus, the Unhallowed", title: "Elite · the fallen Lunarch", tier: "elite", archetype: "Undying zombies",
-    blurb: "Zombies that refuse to stay dead: each one that dies leaves another Zombie behind, and Geralf's Messenger drains you.",
-    portrait: { name: "Mikaeus, the Unhallowed", set: "DKA" }, colors: "B", difficulty: 4, life: 17, reward: ELITE, signature: MIKAEUS_BLESSING, environment: "cemetery",
-    deck: deck("The Unhallowed", [["Swamp", 14], ["Mikaeus, the Unhallowed", 1], ["Geralf's Messenger", 1], ["Diregraf Ghoul", 3], ["Gravecrawler", 2],
-      ["Highborn Ghoul", 2], ["Walking Corpse", 2], ["Ghoulraiser", 1], ["Abattoir Ghoul", 1], ["Walking Corpse", 1], ["Typhoid Rats", 1], ["Dead Weight", 1]]),
+    blurb: "Zombies that refuse to stay dead: each one that dies leaves another Zombie behind.",
+    portrait: { name: "Mikaeus, the Unhallowed", set: "DKA" }, colors: "B", difficulty: 4, life: 15, reward: ELITE, signature: MIKAEUS_BLESSING, environment: "cemetery",
+    deck: deck("The Unhallowed", [["Swamp", 15], ["Mikaeus, the Unhallowed", 1], ["Geralf's Messenger", 1], ["Diregraf Ghoul", 2], ["Gravecrawler", 1],
+      ["Highborn Ghoul", 1], ["Walking Corpse", 3], ["Ghoulraiser", 1], ["Village Cannibals", 2], ["Brain Weevil", 1], ["Typhoid Rats", 1], ["Dead Weight", 1]]),
   }),
 ];
 
 const BOSSES: Enemy[] = [
   enemy({
     id: "griselbrand", name: "Griselbrand", title: "Boss · the demon lord unbound", tier: "boss", archetype: "Demons and reanimation",
-    blurb: "Demons, hard removal and Unburial Rites. At 10 life his pact begins its second phase: two cards and a creature back from the grave.",
-    portrait: { name: "Griselbrand", set: "AVR" }, colors: "B", difficulty: 5, life: 24, reward: BOSS, signature: DEMONLORD_PACT, environment: "cathedral",
-    deck: deck("Griselbrand's Pact", [["Swamp", 15], ["Typhoid Rats", 2], ["Walking Corpse", 2], ["Skirsdag Cultist", 1], ["Falkenrath Noble", 1],
-      ["Demonic Taskmaster", 1], ["Bloodgift Demon", 1], ["Harvester of Souls", 1], ["Reaper from the Abyss", 1], ["Griselbrand", 1],
-      ["Victim of Night", 1], ["Dead Weight", 1], ["Walking Corpse", 1], ["Typhoid Rats", 1], ["Tragic Slip", 1], ["Death Wind", 1], ["Unburial Rites", 2], ["Moan of the Unhallowed", 1]]),
+    blurb: "A few servants, then demons, and Unburial Rites to bring them back. At 10 life his pact begins its second phase: a card, and a creature back from the grave.",
+    portrait: { name: "Griselbrand", set: "AVR" }, colors: "B", difficulty: 5, life: 15, reward: BOSS, signature: DEMONLORD_PACT, environment: "cathedral",
+    deck: deck("Griselbrand's Pact", [["Swamp", 16], ["Walking Corpse", 2], ["Typhoid Rats", 1], ["Butcher Ghoul", 1], ["Village Cannibals", 2], ["Brain Weevil", 1], ["Rotting Fensnake", 1],
+      ["Demonic Taskmaster", 1], ["Searchlight Geist", 1], ["Griselbrand", 1], ["Dead Weight", 1], ["Tragic Slip", 1], ["Unburial Rites", 1]]),
   }),
 ];
 
@@ -411,7 +409,7 @@ export const INNISTRAD: Plane = {
   accent: "#b4304a",
   ambient: "innistrad",
   modifier: CRIMSON_MOON,
-  firstFight: { lifeDelta: -4, cutCards: 3 },
+  ease: { first: { lifeDelta: -6, cutCards: 5 }, common: { lifeDelta: -4, cutCards: 4 }, elite: { lifeDelta: -4, cutCards: 3 }, boss: { lifeDelta: 0, cutCards: 0 } }, // the boss's own deck is made for the first plane
 };
 export const INNISTRAD_EXTRA_RELICS = [...INNISTRAD_ELITE_RELICS, ...GRISELBRAND_RELICS, CRIMSON_MOON, VOLDAREN_FEAST, MIKAEUS_BLESSING, DEMONLORD_PACT, ...INNISTRAD_CURSES];
 export { relic as innistradRelic };

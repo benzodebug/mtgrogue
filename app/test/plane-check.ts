@@ -169,7 +169,7 @@ function checkFightRewards(tag: string, r: any, cfg: any, tier: string, added: a
   }
 }
 
-const { ERA_SETS } = await import("../src/startpacks.ts");
+const { ERA_SETS, START } = await import("../src/startpacks.ts");
 for (const s of ERA_SETS) if (cardInfo(s.art)?.set !== s.set) fail(`wrapper art ${s.art} isn't a ${s.set} card`);
 for (const ch of CHARACTERS) {
   const rar: Record<string, number> = {};
@@ -187,19 +187,19 @@ const seenPools = new Set<string>();
 /** A new run: signature cards plus five boosters, and a legal deck in the character's colour. */
 function startCheck(tag: string, r: any, ch: any) {
   const packs = r.queue.filter((x: any) => x.kind === "startPack"), col = R.collectionOf(r), deck = R.deckOf(r);
-  if (packs.map((p: any) => p.cards.length).join() !== "8,8,10,10,5") fail(`${tag}: starting packs ${packs.map((p: any) => p.cards.length)}`);
+  if (packs.map((p: any) => p.cards.length).join() !== [...Array(START.own).fill(8), ...Array(START.early).fill(10), 5].join()) fail(`${tag}: starting packs ${packs.map((p: any) => p.cards.length)}`);
   if (r.queue.at(-1)?.kind !== "deck") fail(`${tag}: no deck step after the packs`);
   if (total(deck) !== R.DECK_RULES.minDeck) fail(`${tag}: suggested deck has ${total(deck)} cards`);
-  const size = 41 + ch.signature.reduce((a: number, [, k]: any) => a + k, 0);
+  const size = START.own * 8 + START.early * 10 + 5 + ch.signature.reduce((a: number, [, k]: any) => a + k, 0);
   if (total(col) !== size) fail(`${tag}: ${total(col)} cards at the start`);
   for (const [n, k] of ch.signature) if ((deck.get(n) ?? 0) < k) fail(`${tag}: signature card ${n} not in the deck`);
   for (const p of packs) {
     if (new Set(p.cards).size !== p.cards.length) fail(`${tag}: ${p.wrap.name} repeats a card`);
     for (const n of p.cards) if (!cardInfo(n) || !isPlayable(n) || isBasic(n)) fail(`${tag}: bad pack card ${n}`);
   }
-  for (const p of packs.slice(0, 2)) for (const n of p.cards) if (cardInfo(n)!.colors.join() !== ch.color) fail(`${tag}: ${n} in ${p.wrap.name}`);
+  for (const p of packs.slice(0, START.own)) for (const n of p.cards) if (cardInfo(n)!.colors.join() !== ch.color) fail(`${tag}: ${n} in ${p.wrap.name}`);
   // the plane's booster: like a won fight's, commons and uncommons that fit the character
-  for (const n of packs[4]?.cards ?? []) if (!["C", "U"].includes(cardInfo(n)!.rarity) || cardInfo(n)!.colors.some((x: string) => x !== ch.color) || !R.planeOf(r).cardSets.includes(cardInfo(n)!.set)) fail(`${tag}: ${n} in the plane's booster`);
+  for (const n of packs.at(-1)?.cards ?? []) if (!["C", "U"].includes(cardInfo(n)!.rarity) || cardInfo(n)!.colors.some((x: string) => x !== ch.color) || !R.planeOf(r).cardSets.includes(cardInfo(n)!.set)) fail(`${tag}: ${n} in the plane's booster`);
   for (const [n, k] of col) if (k > 4) fail(`${tag}: ${k}x ${n}`);
   for (const n of deck.keys()) if (cardInfo(n)?.colors.some((x: string) => x !== ch.color)) fail(`${tag}: ${n} off-colour in the suggested deck`);
   seenPools.add(JSON.stringify(r.collection));

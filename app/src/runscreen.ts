@@ -10,7 +10,7 @@ import { relicById, relicsIn, type Relic } from "./relics.ts";
 import { CHARACTERS } from "./characters.ts";
 import { planeById, enemyById, type Plane, type Enemy } from "./planes/index.ts";
 import type { StepKind, RewardConfig } from "./planes/types.ts";
-import {
+import { enemyLife, easeOf, PLAYER,
   run, planeOf, collectionOf, deckOf, fightEnemy, eventOf, eventChoices, chooseEvent, chooseRoute, takeReward, resolvePick,
   pickable, buy, leaveShop, choosePlane, ackText, ackPack, ackDeck, ackRelic, openingPacks, deckSizeOk, DECK_RULES, type Run, type Pending, type ShopFull,
 } from "./run.ts";
@@ -142,11 +142,10 @@ export class RunScreen {
   private encounterHtml(r: Run, p: Plane) {
     const f = r.fight!, e = fightEnemy(r)!;
     const art = this.enemyArt(e);
-    const life = Math.max(5, e.life + f.lifeDelta);
+    const life = enemyLife(e, f.lifeDelta);
     const extras = [e.signature, ...(e.curses ?? [])].filter((x): x is Relic => !!x).map((x) => `<div class="relic-card ${x.curse ? "curse" : "sig"}"><div class="medal">${esc(x.glyph)}</div><div><span class="tag">${x.curse ? "Curse" : "Signature ability"}</span><b>${esc(x.name)}</b><p>${esc(x.text)}</p></div></div>`).join("");
     const myLife = r.life + r.relics.concat(r.curses).map(relicById).reduce((n, x) => n + (x?.startLife ?? 0), 0);
     const ok = deckSizeOk(r);
-    const eased = f.cutCards ? `<p class="hint">The first fight of a plane is easier: ${-f.lifeDelta} less life and their ${f.cutCards} strongest cards left at home.</p>` : "";
     return `<div class="encounter ${e.tier} c-${e.colors[0]}">
       <div class="enc-art">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
       <div class="enc-info">
@@ -156,7 +155,7 @@ export class RunScreen {
         <div class="facts"><div><span>Their life</span><b>${life}</b></div><div><span>Your life</span><b>${myLife}</b><small>${myLife !== r.life ? "with relics and curses" : "carries over"}</small></div><div><span>Their colours</span><b>${[...e.colors].map((c) => COLOR_GLYPH[c]).join(" ")}</b><small>${e.deck.cards.reduce((n, c) => n + c.count, 0)} cards</small></div></div>
         ${extras}
         ${this.relicCardHtml(p.modifier, "Plane modifier")}
-        ${eased}
+        <p class="hint">You begin every duel with a basic land in play and ${PLAYER.openingCards === 1 ? "an extra card" : `${PLAYER.openingCards} extra cards`}. Winning heals you ${e.tier === "boss" ? "to full" : PLAYER.healAfterWin}.</p>
         ${ok ? "" : `<p class="warn">Your deck has fewer than ${DECK_RULES.minDeck} cards. Open Collection & deck first.</p>`}
         <div class="sel-buttons"><button class="btn big" data-run="deck">Collection & deck</button><button class="btn primary big" data-run="fight" ${ok ? "" : "disabled"}>${e.tier === "boss" ? "Face the boss" : "Fight"}</button></div>
       </div>
@@ -178,7 +177,7 @@ export class RunScreen {
           <div class="enc-tags">${this.tierTag(e, o.elite)}${this.dots(e.difficulty)}</div>
           <h3>${esc(e.name)}</h3><p class="enc-title">${esc(e.title)}</p>
           <p>${esc(e.blurb)}</p>
-          <ul class="route-facts"><li>${e.life} life · ${esc(e.archetype)}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw))}</li>${e.signature ? `<li>${esc(e.signature.name)}: ${esc(e.signature.text)}</li>` : ""}</ul>
+          <ul class="route-facts"><li>${enemyLife(e, easeOf(r, e).lifeDelta)} life · ${esc(e.archetype)}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw))}</li>${e.signature ? `<li>${esc(e.signature.name)}: ${esc(e.signature.text)}</li>` : ""}</ul>
           <button class="btn ${o.elite ? "danger" : "primary"} big" data-run="route" data-elite="${o.elite ? 1 : 0}">${o.elite ? "Take the elite path" : "Take the safer path"}</button>
         </div>
       </div>`;

@@ -1,6 +1,6 @@
 // What a run starts with: the character's signature cards plus five boosters, different every run.
-//  - two boosters of the character's own (ownpacks.ts: hand-picked cards of their theme from all of Magic);
-//  - two boosters of sets from Magic's first years (mixed colours, at least three cards in the character's colour);
+//  - three boosters of the character's own (ownpacks.ts: hand-picked cards of their theme from all of Magic);
+//  - one booster of a set from Magic's first years (mixed colours, at least three cards in the character's colour);
 //  - the first plane's normal booster, the one a won fight gives (rewards.ts openPack).
 // The packs are made when the run begins (seeded, so a saved run is the same run) and opened on the run screen.
 import type { Character } from "./characters.ts";
@@ -11,6 +11,9 @@ import { openPack, type Rnd } from "./rewards.ts";
 
 export interface PackWrap { name: string; label: string; blurb: string; art: { name: string; set: string } }
 export interface StartPack { wrap: PackWrap; cards: string[] }
+
+/** How many boosters of each kind a run starts with (plus one of the plane). */
+export const START = { own: 3, early: 1 };
 
 /** The sets a starting booster can come from, with the card on the wrapper. */
 export const ERA_SETS: { set: string; name: string; art: string }[] = [
@@ -63,12 +66,12 @@ export function startingPacks(ch: Character, plane: Plane, rnd: Rnd): StartPack[
   // stronger cards a little more often, the Power Nine very rarely, cards that only hurt one colour hardly ever
   const base = (n: string) => (0.4 + powerOf(n) / 10) * (powerOf(n) >= 9 ? 0.1 : 1) * (isHoser(n) ? 0.15 : 1);
   const packs: StartPack[] = [];
-  for (let i = 0; i < 2; i++) packs.push({
+  for (let i = 0; i < START.own; i++) packs.push({
     wrap: { name: ch.pack.name, label: `${ch.name}'s own`, blurb: `8 of ${ch.name}'s best · one rare`, art: ch.portrait },
     cards: fill(OWN_SLOTS, ch.pack.cards.filter(usable), ch.color, (n) => ((have.get(n) ?? 0) > 1 ? 0.2 : have.get(n) ? 0.5 : 1), have, rnd),
   });
   const sets = [...ERA_SETS];
-  for (let i = 0; i < 2; i++) {
+  for (let i = 0; i < START.early; i++) {
     const s = sets.splice(Math.floor(rnd() * sets.length), 1)[0];
     packs.push({
       wrap: { name: `${s.name} booster`, label: "From Magic's first years", blurb: "10 cards of every colour · one rare", art: { name: s.art, set: s.set } },
