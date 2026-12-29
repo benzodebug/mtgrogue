@@ -438,6 +438,7 @@ body[data-screen="duel"] .status { visibility: hidden; }
 .log ol { margin: 0; padding: 8px 12px; list-style: none; overflow-y: auto; flex: 1; display: grid; gap: 3px; align-content: start; font-size: 12.5px; }
 .log li.me { color: var(--text); }
 .log li.them { color: var(--them); }
+.log li.friend { color: #a9d8a0; }
 .log li.sys { color: var(--faint); font-style: italic; }
 .log li.turn { color: var(--gold); font: 700 12.5px var(--display); letter-spacing: .04em; margin-top: 6px; border-top: 1px solid #2c2618; padding-top: 5px; }
 
@@ -501,6 +502,38 @@ body[data-screen="duel"] .status { visibility: hidden; }
 .relic-card p { margin: 2px 0 0; font-size: 12.5px; color: var(--text); }
 .relic-card.big .medal { width: 64px; height: 64px; font-size: 30px; }
 .tag { display: block; font: 700 10px var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+
+/* ---- two against two (coop.ts): two seats and two fields on each side, cards sized to fit their half ------------------ */
+.seat.duo { flex-direction: column; justify-content: space-evenly; gap: 4px; }
+.duo .plate { width: 144px; grid-template-columns: 50px minmax(0, 1fr); gap: 2px 8px; padding: 4px; justify-items: start; align-items: center; }
+.duo .plate .avatar { grid-row: 1 / 3; width: 46px; height: 46px; }
+.duo .plate .pname { grid-area: 1 / 2; font-size: 12px; line-height: 1.1; max-width: 100%; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; text-align: left; }
+.duo .plate .life { grid-area: 2 / 2; margin: 0; min-width: 44px; padding: 0 8px; font-size: 19px; }
+.duo .plate .relics { grid-column: 1 / 3; width: 100%; min-height: 0; justify-content: flex-start; gap: 7px; padding: 3px; }
+.duo .plate .relic { width: 20px; height: 20px; font-size: 11px; }
+.duo .plate .piles { grid-area: 4 / 1 / 5 / 3; }
+.duo .plate .pile { grid-auto-flow: column; }
+.duo .plate .pile .card { --w: 24px !important; }
+.duo .plate .pile span { display: none; }
+.duo .plate .pile b { bottom: -2px; }
+.duo .plate .handcount { grid-area: 4 / 1 / 5 / 3; justify-self: end; }
+.opp-hand.duo { justify-content: space-around; }
+.opp-hand.duo > div { display: flex; position: relative; }
+.opp-hand.duo .card { --w: 32px; }
+.field.duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.field.duo .half { position: relative; container-type: inline-size; }
+.field.duo .half + .half::after { content: ""; position: absolute; left: -7px; top: 12%; bottom: 12%; width: 1px; background: linear-gradient(transparent, var(--gold-lo), transparent); opacity: .5; }
+.field.duo .row { --bf-w: clamp(22px, calc((100cqw - 6px * var(--n)) / (var(--n) * 1.4)), 74px); gap: 6px; }
+.field.duo .row.lands { --bf-w: clamp(18px, calc((100cqw - 6px * var(--n)) / (var(--n) * 1.4)), 50px); min-height: 70px; }
+.half-name { position: absolute; z-index: 2; left: 50%; translate: -50% 0; padding: 0 10px; border-radius: 8px; font: 600 11px/18px var(--display); letter-spacing: .08em; color: var(--muted); background: rgba(8, 10, 12, .7); pointer-events: none; }
+.half-name { white-space: nowrap; } .opp-hand .half-name { bottom: -5px; } .half.mine .half-name { top: -4px; }
+.badge.goal { left: 50%; top: 38%; translate: -50% -50%; padding: 0; width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--gold); overflow: hidden; }
+.badge.goal img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.perm.tapped .badge.goal { rotate: -90deg; }
+.half-name.now { color: #1b130a; background: var(--gold); }
+body.coop #newGameBtn, body.coop #winBtn, body.coop #healBtn { display: none; }
+.lobby { display: grid; gap: 8px; } .lobby p { margin: 0; }
+.invite { display: flex; gap: 8px; } .invite input { flex: 1; min-width: 0; height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); }
 
 /* ---- screens: character select vs duel ----------------------------------------------------------------------- */
 body[data-screen="select"] .table, body[data-screen="select"] .duel-only, body[data-screen="select"] .status { display: none; }
@@ -938,7 +971,7 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
   .hero-info { gap: 8px; padding: 12px 20px; }
   .sig-cards { margin: 4px 0 6px; } .sig-card { flex-basis: 76px; }
 }
-@media (max-height: 760px) { .sig-card { flex-basis: 64px; } }
+@media (max-height: 760px) { .sig-card { flex-basis: 64px; } .stack-top .card { --w: 128px !important; } .stack-top .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } }
 @media (max-height: 700px) { .sel-head, .hero-info > .hint { display: none; } }
 /* narrow windows: picture above, text below */
 @media (max-width: 860px) {

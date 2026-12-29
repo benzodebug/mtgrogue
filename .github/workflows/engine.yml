@@ -1,0 +1,56 @@
+# Builds the rules engine with our changes (engine/patch.mjs). Only on the "engine" branch or by hand; doesn't touch the site.
+name: Build the rules engine
+on:
+  push:
+    branches: [engine]
+    paths: ["engine/**", ".github/workflows/engine.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: engine
+  cancel-in-progress: true
+env:
+  MANABREW_COMMIT: fdfd147e2ef604d6dcc4ef45e8c7dfa136ecd8bc
+  GRAALVM_EA_TAG: jdk-25i3-25.0.4.1-ea.03
+  BINARYEN_VERSION: "123"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: game
+      - uses: actions/checkout@v4
+        with:
+          repository: witchesofthehill/manabrew
+          ref: ${{ env.MANABREW_COMMIT }}
+          submodules: recursive
+          path: manabrew
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node game/engine/patch.mjs manabrew
+      - name: Get the toolchain
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/webimage" && cd "$HOME/webimage"
+          f="graalvm-jdk-${GRAALVM_EA_TAG#jdk-}_linux-x64_bin.tar.gz"
+          base="https://github.com/graalvm/oracle-graalvm-ea-builds/releases/download/${GRAALVM_EA_TAG}"
+          curl -fsSL -o graalvm.tar.gz "$base/$f"
+          echo "$(curl -fsSL "$base/$f.sha256" | cut -d' ' -f1)  graalvm.tar.gz" | sha256sum -c -
+          mkdir graalvm && tar xzf graalvm.tar.gz -C graalvm --strip-components=1 && rm graalvm.tar.gz
+          curl -fsSL "https://github.com/WebAssembly/binaryen/releases/download/version_${BINARYEN_VERSION}/binaryen-version_${BINARYEN_VERSION}-x86_64-linux.tar.gz" | tar xz
+      - name: Build
+        working-directory: manabrew
+        run: |
+          export WEBIMAGE_GRAALVM_HOME="$HOME/webimage/graalvm"
+          export PATH="$HOME/webimage/binaryen-version_${BINARYEN_VERSION}/bin:$PATH"
+          bash scripts/build-forge-wasm.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine
+          path: |
+            manabrew/public/forge/forgeharness.js
+            manabrew/public/forge/forgeharness.js.wasm

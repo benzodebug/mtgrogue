@@ -154,7 +154,7 @@ export const CURSES: Record<string, Relic> = {
   },
 };
 
-const SEAT_NAMES =["Roguewalker Seat of the Wanderer", "Roguewalker Seat of the Rival"]; // [you, the AI]
+const SEAT_NAMES = ["Roguewalker Seat of the Wanderer", "Roguewalker Seat of the Rival", "Roguewalker Seat of the Companion", "Roguewalker Seat of the Second Rival"]; // you, the AI; with a friend: host, enemy, friend, enemy
 export const isSeatCard = (name: string) => SEAT_NAMES.includes(name);
 // Planes bring their own relics, curses, modifiers and enemy signatures (planes/*.ts); they register here so the
 // table and the run can find any of them by id or name.
@@ -209,12 +209,14 @@ export const startingLifeOf = (l: Loadout) => Math.max(1, l.baseLife + l.relics.
  * The command-zone cards for both seats, and the asset frames (scripts + an edition) to append to the engine's bundle.
  */
 export function relicSetup(me: Loadout, ai: Loadout) {
-  const seats = [
-    { seat: SEAT_NAMES[0], life: startingLifeOf(me), relics: me.relics, healTo: me.healTo, openingCards: me.openingCards, openingLand: me.openingLand },
-    { seat: SEAT_NAMES[1], life: startingLifeOf(ai), relics: ai.relics, healTo: undefined, openingCards: ai.openingCards, openingLand: ai.openingLand },
-  ];
-  const all = [...new Map([...me.relics, ...ai.relics].map((r) => [r.id, r])).values()];
-  const printed = [...SEAT_NAMES, ...all.map((r) => r.name)];
+  const { frames, commanders } = seatSetup([me, { ...ai, healTo: undefined }]);
+  return { frames, myCommanders: commanders[0], aiCommanders: commanders[1] };
+}
+/** The same for any table, one loadout per seat. */
+export function seatSetup(loadouts: Loadout[]) {
+  const seats = loadouts.map((l, i) => ({ seat: SEAT_NAMES[i], life: startingLifeOf(l), relics: l.relics, healTo: l.healTo, openingCards: l.openingCards, openingLand: l.openingLand }));
+  const all = [...new Map(loadouts.flatMap((l) => l.relics).map((r) => [r.id, r])).values()];
+  const printed = [...seats.map((s) => s.seat), ...all.map((r) => r.name)];
   const edition = ["[metadata]", "Code=RWR", "Date=2026-12-27", "Name=Roguewalker Relics", "Type=Other", "", "[cards]",
     ...printed.map((n, i) => `${i + 1} S ${n}`)].join("\n");
   const frames =
@@ -222,5 +224,5 @@ export function relicSetup(me: Loadout, ai: Loadout) {
     all.map((r) => frame(fileOf(r.name), relicScript(r))).join("") +
     frame("res/editions/Roguewalker Relics.txt", edition);
   const commanders = seats.map((s) => [s.seat, ...s.relics.map((r) => r.name)].map((name) => ({ identity: { name }, count: 1 })));
-  return { frames, myCommanders: commanders[0], aiCommanders: commanders[1] };
+  return { frames, commanders };
 }

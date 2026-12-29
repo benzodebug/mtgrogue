@@ -4,9 +4,10 @@ import { createForgeEngine, VERSION, type ForgeEngine } from "@manabrew/forge-wa
 import type { GameViewDto, Prompt, PromptOutput, DisplayEvent, CardDto, CardView, ZoneKind } from "@manabrew/protocol";
 import { toForgeDeck, type Decklist } from "./decks.ts";
 import { relicSetup, startingLifeOf, isSeatCard, type Loadout } from "./relics.ts";
+import type { CoopSeat } from "./coop.ts";
 export interface LogEntry {
   text: string;
-  who?: "me" | "them" | "sys";
+  who?: "me" | "them" | "friend" | "sys";
   turnHeader?: boolean;
 }
 
@@ -23,6 +24,8 @@ export interface DuelEvents {
   onView?(prev: GameViewDto, next: GameViewDto): void;
   onLog(entries: LogEntry[]): void;
   onError(message: string): void;
+  /** Whether this prompt passes by itself on that table (smart stops). */
+  passes?(prompt: Prompt, view: GameViewDto): boolean;
   /** How long the animations on screen still need (ms): the next thing waits for them. */
   busyMs?(): number;
 }
@@ -32,6 +35,8 @@ export interface DuelEvents {
 export const PACE = { cast: 1400, resolve: 500, land: 550, attack: 900, block: 900, dies: 500, life: 500, mine: 200, combat: 500, combatMine: 350 };
 /** The AI never moves from one step to the next faster than this (any speed except Instant). */
 export const PHASE_MIN_MS = 400;
+/** With a friend three others take turns before yours: steps where nothing happens go by faster. */
+const COOP_STEP_MS = { friend: 120, foe: 200 };
 
 type Visible = Extract<CardView, { visibility: "visible" }>;
 export const isVisible = (c: CardView): c is Visible => c.visibility === "visible";
@@ -65,26 +70,77 @@ export class Duel {
     return this.view?.players.find((p) => p.isHuman) ?? null;
   }
   get opponent() {
-    return this.view?.players.find((p) => !p.isHuman) ?? null;
+    return this.view?.players.find((p) => !this.isFriend(p.id)) ?? null;
   }
+  /** Playing with a friend: the four seats, in the order of the engine's players (coop.ts). Null in an ordinary duel. */
+  coop: CoopSeat[] | null = null;
+  seatOf(id: string): CoopSeat | null { return this.coop?.[this.view?.players.findIndex((p) => p.id === id) ?? -1] ?? null; }
+  /** You, or the friend on your team. */
+  isFriend(id: string | null | undefined) {
+    const me = this.me?.id;
+    return !!id && (id === me || (!!this.coop && !!me && this.seatOf(id)?.team === this.seatOf(me)?.team));
+  }
+  get mate() { return this.coop ? this.view?.players.find((p) => !p.isHuman && this.isFriend(p.id)) ?? null : null; }
+  get foes() { return this.view?.players.filter((p) => !this.isFriend(p.id)) ?? []; }
+  get won() { return !!this.view?.gameOver && this.isFriend(this.view.winnerId); }
 
   async boot() {
     const t0 = performance.now();
     this.engine = await createForgeEngine({
-      onState: (state) => {
-        const v = state.gameView;
-        if (v.activePlayerId !== this.rawActive) { this.rawActive = v.activePlayerId; this.turnChanged(v); } // real engine time
-        this.queue.push({ view: v });
-        this.pump();
-      },
-      onPrompt: (prompt) => {
-        this.queue.push({ prompt });
-        this.pump();
-      },
+      onState: (state) => this.receiveState(state.gameView),
+      onPrompt: (prompt) => this.receivePrompt(prompt),
       onDisplay: (event) => this.handleDisplay(event),
       onError: (error) => this.events.onError((error as any)?.message ?? String(error)),
     });
     this.timings.engineReadyMs = performance.now() - t0;
+  }
+
+  private receiveState(v: GameViewDto) {
+    if (v.activePlayerId !== this.rawActive) { this.rawActive = v.activePlayerId; this.turnChanged(v); } // real engine time
+    this.queue.push({ view: v });
+    this.pump();
+  }
+  private receivePrompt(prompt: Prompt) {
+    // with a friend the whole table waits for every answer: what passes by itself is answered before the screen gets there
+    const latest = [...this.queue].reverse().find((q): q is { view: GameViewDto } => "view" in q)?.view ?? this.view;
+    if (this.coop && latest && this.events.passes?.(realChoices(prompt), latest)) {
+      try { this.engine?.respond(promptIdOf(prompt), { type: "chooseAction", output: { type: "pass", exhaustStack: false } }); } catch (e) { this.events.onError((e as Error).message); }
+      return;
+    }
+    this.queue.push({ prompt });
+    this.pump();
+  }
+
+  /** A duel with a friend begins: coop.ts brings the engine (or the way to the host's) and hands over its messages. */
+  startCoop(seats: CoopSeat[]) {
+    this.engine?.dispose();
+    this.engine = null;
+    this.reset();
+    this.loadouts = null;
+    this.aiName = null;
+    this.coop = seats;
+    this.events.onLog([{ text: `${seats[0].name} and ${seats[2].name} (${seats[0].life} life together) against ${seats[1].name} and ${seats[3].name} (${seats[1].life}).`, who: "sys" }]);
+  }
+  coopMessage(m: { kind: string; state?: { gameView: GameViewDto }; prompt?: Prompt; error?: { message?: string } }) {
+    if (m.kind === "state") this.receiveState(m.state!.gameView);
+    else if (m.kind === "prompt") { if ((m.prompt!.input as { type: string }).type !== "gameOver") this.receivePrompt(m.prompt!); }
+    else if (m.kind === "error") this.events.onError(m.error?.message ?? "The engine refused that.");
+  }
+  endCoop() {
+    this.engine?.dispose();
+    this.engine = null;
+    this.coop = null;
+    this.reset();
+  }
+  private reset() {
+    this.clearQueue();
+    this.rawActive = null;
+    this.aiTurnStart = null;
+    this.view = null;
+    this.prompt = null;
+    this.lifeSet.clear();
+    this.heal = this.healId = null;
+    this.healOnStack = false;
   }
 
   /** Shows queued snapshots/prompts in order, waiting after each snapshot that holds an AI action. */
@@ -170,15 +226,9 @@ export class Duel {
 
   async start(deck: Decklist, opponentDeck: Decklist, me: Loadout = { baseLife: 20, relics: [] }, ai: Loadout = { baseLife: 20, relics: [] }) {
     if (!this.engine) await this.boot();
-    this.clearQueue();
-    this.rawActive = null;
-    this.aiTurnStart = null;
-    this.view = null;
-    this.prompt = null;
+    this.coop = null;
+    this.reset();
     this.loadouts = { me, ai };
-    this.lifeSet.clear();
-    this.heal = this.healId = null;
-    this.healOnStack = false;
     const t0 = performance.now();
     // Relics ride in the command zone of a Commander-variant game (see relics.ts), with seat cards for the real life.
     const setup = relicSetup(me, ai);
@@ -267,6 +317,8 @@ export class Duel {
   lifeIsSet(playerId: string) { return this.lifeSet.has(playerId); }
   /** The starting life a player's loadout gives. */
   startingLife(playerId: string) {
+    const seat = this.seatOf(playerId);
+    if (seat) return seat.life;
     const p = this.view?.players.find((x) => x.id === playerId), l = this.loadouts;
     return l ? startingLifeOf(p?.isHuman ? l.me : l.ai) : 20;
   }
@@ -280,21 +332,26 @@ export class Duel {
     this.healOnStack = next.stack.some((s) => isSeatCard(s.identity.name));
     if (this.healOnStack) next = { ...next, stack: next.stack.filter((s) => !isSeatCard(s.identity.name)) };
     if (this.aiName) next = { ...next, players: next.players.map((p) => (p.isHuman ? p : { ...p, name: this.aiName! })) };
+    if (this.coop) next = { ...next, players: next.players.map((p) => (p.isHuman ? { ...p, name: "You" } : p)) };
     this.view = next;
     const setBefore = new Set(this.lifeSet);
     for (const p of next.players) if (!this.lifeSet.has(p.id) && p.life === this.startingLife(p.id)) this.lifeSet.add(p.id);
-    const entries = prev ? diffViews(prev, next, setBefore) : [];
+    const entries = prev ? diffViews(prev, next, setBefore, this.coop ? (id) => this.isFriend(id) : undefined) : [];
     const pace = prev ? paceFor(prev, next) : { ms: 0, aiStep: false };
     let pause = pace.ms * this.speed;
-    if (pace.aiStep && this.speed > 0) pause = Math.max(pause, PHASE_MIN_MS);
+    if (pace.aiStep && this.speed > 0) pause = Math.max(pause, this.coop ? (this.isFriend(next.activePlayerId) ? COOP_STEP_MS.friend : COOP_STEP_MS.foe) : PHASE_MIN_MS);
     if (next.gameOver && !prev?.gameOver) {
       const winner = next.players.find((p) => p.id === next.winnerId);
-      entries.push({ text: winner ? (winner.isHuman ? "You win the duel!" : `${winner.name} wins the duel.`) : "The duel ended in a draw.", who: "sys" });
+      entries.push({ text: winner ? (this.won ? "You win the duel!" : this.coop ? "Your enemies win the duel." : `${winner.name} wins the duel.`) : "The duel ended in a draw.", who: "sys" });
     }
     if (entries.length) this.events.onLog(entries);
     if (prev) this.events.onView?.(prev, next);
     this.events.onChange();
-    return Math.max(pause, this.events.busyMs?.() ?? 0);
+    pause = Math.max(pause, this.events.busyMs?.() ?? 0);
+    // nobody is watching a hidden window, and the browser slows its timers down: show the newest state at once
+    if (this.coop && document.hidden) return 0;
+    // the others play on while this page shows what they did: the further behind it is, the faster it goes
+    return this.coop ? pause * Math.min(1, Math.max(0.25, 8 / Math.max(this.queue.length, 1))) : pause;
   }
 }
 
@@ -358,10 +415,11 @@ function realChoices(p: Prompt): Prompt {
 const nameOf = (c: CardView | undefined) => (c && isVisible(c) ? c.identity.name : "a card");
 const isLand = (c: CardView) => isVisible(c) && c.types.includes("Land");
 
-function diffViews(prev: GameViewDto, next: GameViewDto, lifeSet: Set<string>): LogEntry[] {
+/** isFriend: playing with a friend, who's on your side (their lines look different, and each team has one life total). */
+function diffViews(prev: GameViewDto, next: GameViewDto, lifeSet: Set<string>, isFriend?: (id: string) => boolean): LogEntry[] {
   const out: LogEntry[] = [];
   const human = new Set(next.players.filter((p) => p.isHuman).map((p) => p.id));
-  const who = (playerId: string) => (human.has(playerId) ? "me" : "them") as LogEntry["who"];
+  const who = (playerId: string) => (human.has(playerId) ? "me" : isFriend?.(playerId) ? "friend" : "them") as LogEntry["who"];
   const pname = (id: string) => next.players.find((p) => p.id === id)?.name ?? "?";
   /** "You play" / "Forge AI plays". */
   const says = (id: string, verb: string) => `${pname(id)} ${human.has(id) ? verb : verb + "s"}`; // all our verbs take a plain -s
@@ -414,6 +472,11 @@ function diffViews(prev: GameViewDto, next: GameViewDto, lifeSet: Set<string>): 
     const old = prev.players.find((q) => q.id === p.id);
     if (old && old.life !== p.life) {
       const d = p.life - old.life;
+      if (isFriend) {
+        const ours = isFriend(p.id);
+        if (next.players.find((q) => isFriend(q.id) === ours) === p) out.push({ text: `${ours ? "Your team" : "The enemy team"} ${d < 0 ? "loses" : "gains"} ${Math.abs(d)} life (${p.life})`, who: ours ? "me" : "them" });
+        continue;
+      }
       out.push({ text: `${says(p.id, d < 0 ? "lose" : "gain")} ${Math.abs(d)} life (${p.life})`, who: who(p.id) });
     }
   }
