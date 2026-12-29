@@ -104,6 +104,8 @@ const ui = {
 const MANA_GLYPH: Record<string, string> = { W: "☀", U: "💧", B: "💀", R: "🔥", G: "🌳" };
 
 const manaIcons = (colors: string) => [...colors].map((c) => `<img class="ms" src="${import.meta.env.BASE_URL}mana/${c}.svg" alt="">`).join("");
+/** A text that takes the room of the longest one in its place, so the character panel has one size for everybody. */
+const sameRoom = (text: string, all: string[]) => `<span class="same"><span>${esc(text)}</span>${[...new Set(all)].map((t) => `<i data-t="${esc(t)}"></i>`).join("")}</span>`;
 function renderSelect() {
   const el = $("#select");
   const ch = CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0];
@@ -116,6 +118,8 @@ function renderSelect() {
   }).join("");
   const art = artCrop(ch.portrait.name, ch.portrait.set);
   const relic = ch.starterRelic;
+  const lifeNote = (r?: { startLife?: number } | null) => r?.startLife ? `20 + ${r.startLife} from the relic` : "starting life";
+  const packNote = (c: Character) => `Each run you open ${START.own} ${c.pack.name}s, ${START.early} from Magic's first sets and 1 ${PLANES[0].rewards.packs.normal.name}, then build your deck from what you find.`;
   const signature = startingCards(ch).map(([name, n]) => {
     const url = imageByName(name);
     return `<div class="sig-card" title="${esc(name)}">${url ? `<img src="${esc(url)}" alt="${esc(name)}">` : `<span>${esc(name)}</span>`}<b>${n}×</b></div>`;
@@ -128,15 +132,15 @@ function renderSelect() {
     <div class="hero c-${ch.color}">
       <div class="hero-art">${art ? `<img src="${esc(art)}" alt="${esc(ch.name)}">` : ""}<div class="hero-name"><h2>${esc(ch.name)}</h2><p>${esc(ch.tagline)}</p></div></div>
       <div class="hero-info">
-        <p class="blurb">${esc(ch.blurb)}</p>
+        <p class="blurb">${sameRoom(ch.blurb, CHARACTERS.map((c) => c.blurb))}</p>
         <div class="facts">
           <div><span>Colour${ch.color.length > 1 ? "s" : ""}</span><b class="cols">${manaIcons(ch.color)}<em>${esc(ch.colorName)}</em></b></div>
-          <div><span>Life</span><b>${relic ? startingLifeOf({ baseLife: 20, relics: [relic] }) : 20}</b><small>${relic?.startLife ? `20 + ${relic.startLife} from the relic` : "starting life"}</small></div>
+          <div><span>Life</span><b>${relic ? startingLifeOf({ baseLife: 20, relics: [relic] }) : 20}</b><small>${sameRoom(lifeNote(relic), CHARACTERS.map((c) => lifeNote(c.starterRelic)))}</small></div>
           <div><span>Start</span><b>5 packs</b><small>new cards every run</small></div>
         </div>
-        ${relic ? `<div class="relic-card"><div class="medal">${esc(relic.glyph)}</div><div><span class="tag">Starter relic</span><b>${esc(relic.name)}</b><p>${esc(relic.text)}</p></div></div>` : ""}
-        <div class="signature"><span class="tag">Signature cards <small>(always yours)</small></span><div class="sig-cards">${signature}</div>
-          <p class="hint">Each run you open ${START.own} ${esc(ch.pack.name)}s, ${START.early} from Magic's first sets and 1 ${esc(PLANES[0].rewards.packs.normal.name)}, then build your deck from what you find.</p></div>
+        ${relic ? `<div class="relic-card"><div class="medal">${esc(relic.glyph)}</div><div><span class="tag">Starter relic</span><b>${esc(relic.name)}</b><p>${sameRoom(relic.text, CHARACTERS.map((c) => c.starterRelic?.text ?? ""))}</p></div></div>` : ""}
+        <div class="signature"><span class="tag">Signature cards <small>(always yours)</small></span><div class="sig-cards" style="--n:${Math.max(...CHARACTERS.map((c) => startingCards(c).length))}">${signature}</div>
+          <p class="hint">${sameRoom(packNote(ch), CHARACTERS.map(packNote))}</p></div>
         <p class="hint">First stop: ${esc(PLANES[0].name)}, ${esc(PLANES[0].tagline.toLowerCase())}.</p>
         ${coop ? lobbyHtml() : `<div class="sel-buttons">
           ${openRun ? `<button class="btn big" data-do="continueRun">Continue ${esc(CHARACTERS.find((c) => c.id === openRun.charId)?.name ?? "")}'s run</button>` : ""}

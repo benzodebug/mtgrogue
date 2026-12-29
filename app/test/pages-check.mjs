@@ -7,7 +7,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 
-const out = path.resolve("test/out"), root = path.join(out, "pages"), BASE = "/mtgrogue/", PORT = 8151, DBG = 9351;
+const out = path.resolve("test/out"), root = path.join(out, "pages"), BASE = "/mtgrogue/", PORT = 8151, DBG = Number(process.env.RW_DBG ?? 9351); // another port lets two sites be checked at once
 const SITE = process.argv[2] ?? `http://localhost:${PORT}${BASE}`;
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".mp3": "audio/mpeg" };
 const missing = [];
@@ -53,11 +53,14 @@ try {
   check(await until(`[...document.querySelectorAll("#select img")].filter(i => i.complete && i.naturalWidth > 0).length >= 5`, 20000), "portraits and cards show");
   check(/not approved\/endorsed by wizards/i.test(await js("document.body.innerText")), "the notice shows");
   await shot("select");
-  for (const [w, h] of [[1920, 950], [1500, 855], [1366, 650], [1280, 720], [800, 900], [390, 800]]) {
+  for (const [w, h] of [[1920, 950], [1500, 855], [1430, 864], [1387, 772], [1366, 650], [1280, 720], [800, 900], [390, 800]]) {
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(250);
     // every character's page, the tallest one counts
     const r = await js(`(async () => { let worst = null; for (const id of [...document.querySelectorAll(".slot")].map((s) => s.dataset.id)) { document.querySelector('.slot[data-id="' + id + '"]').click(); await new Promise((r) => setTimeout(r, 40)); const one = (() => { const b = document.querySelector('[data-do="begin"]').getBoundingClientRect(), i = document.querySelector(".hero-info"); return { bottom: Math.round(b.bottom), edge: Math.round(document.querySelector(".legal").getBoundingClientRect().top), wide: i.scrollWidth - i.clientWidth, page: document.querySelector("#select").scrollWidth - document.querySelector("#select").clientWidth, id }; })(); if (!worst || one.bottom > worst.bottom || one.wide > 0 || one.page > 0) worst = one; } return worst; })()`);
     check(r.wide <= 0 && r.page <= 0 && (w < 1000 || r.bottom <= r.edge), `select fits ${w}x${h} ${JSON.stringify(r)}`);
+    // and the panel has the same size and layout for all of them
+    const sizes = await js(`(async () => { const all = {}; for (const id of [...document.querySelectorAll(".slot")].map((s) => s.dataset.id)) { document.querySelector('.slot[data-id="' + id + '"]').click(); await new Promise((r) => setTimeout(r, 40)); const k = [".hero", ".blurb", ".facts", ".relic-card", ".sig-cards", ".sig-card", '[data-do="begin"]'].map((q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((x) => Math.round(x)).join(","); }).join(" "); (all[k] ??= []).push(id); } return all; })()`);
+    check(Object.keys(sizes).length === 1, `one panel size for every character ${w}x${h} ${JSON.stringify(sizes)}`);
     await shot(`select-${w}`);
   }
   await send("Emulation.clearDeviceMetricsOverride"); await sleep(250);

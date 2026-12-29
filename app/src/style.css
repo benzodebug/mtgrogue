@@ -1016,15 +1016,19 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 .hero-name h2 { margin: 0; font: 700 46px/1 var(--display); color: #fff6dc; letter-spacing: .06em; text-shadow: 0 3px 10px #000; }
 .hero-name p { margin: 4px 0 0; font: 600 15px var(--display); letter-spacing: .2em; text-transform: uppercase; color: var(--gold); }
 .hero-info { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-content: start; padding: 22px 24px; }
+/* the same size for every character: each text keeps the room of the longest one in its place (sameRoom in main.ts) */
+.hero .same { display: grid; grid-template-columns: minmax(0, 1fr); font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
+.hero .same > * { grid-area: 1 / 1; font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit; }
+.hero .same > i { visibility: hidden; pointer-events: none; } .hero .same > i::before { content: attr(data-t); }
 .blurb { margin: 0; color: var(--text); font-size: 14px; line-height: 1.5; }
 .facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .facts div { display: grid; gap: 1px; padding: 8px 10px; border-radius: 10px; background: #0c0e11; border: 1px solid #2c2618; }
 .facts span { font: 700 10px var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
 .facts b { font: 700 18px var(--display); color: #fff6dc; }
-.facts .cols { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; font-size: 14px; } .facts .cols .ms { width: 17px; height: 17px; margin: 0; } .facts .cols em { font-style: normal; margin-left: 3px; }
+.facts .cols { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 3px; font-size: 14px; } .facts .cols .ms { width: 17px; height: 17px; margin: 0; } .facts .cols em { font-style: normal; flex: 0 0 100%; white-space: nowrap; }
 .facts small { font-size: 11px; color: var(--faint); }
-.sig-cards { display: flex; gap: 12px; margin: 8px 0 10px; }
-.sig-card { position: relative; flex: 0 1 104px; min-width: 0; aspect-ratio: 63 / 88; border-radius: 6px; background: #15181d; box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--gold-lo), 0 6px 14px rgba(0, 0, 0, .6); transition: transform .16s var(--ease); transform-origin: 50% 100%; }
+.sig-cards { --sig: 104px; display: grid; grid-template-columns: repeat(var(--n, 6), minmax(0, var(--sig))); gap: 12px; margin: 8px 0 10px; }
+.sig-card { position: relative; min-width: 0; aspect-ratio: 63 / 88; border-radius: 6px; background: #15181d; box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--gold-lo), 0 6px 14px rgba(0, 0, 0, .6); transition: transform .16s var(--ease); transform-origin: 50% 100%; }
 .sig-card img { width: 100%; height: 100%; object-fit: cover; border-radius: 6px; display: block; }
 .sig-card span { display: grid; place-items: center; height: 100%; padding: 6px; font-size: 12px; text-align: center; }
 .sig-card b { position: absolute; right: -6px; bottom: -6px; padding: 1px 7px; border-radius: 8px; font: 700 14px var(--display); color: var(--gold-hi); background: #0b0d11; border: 1px solid var(--gold-lo); }
@@ -1036,9 +1040,9 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
   .slot { padding: 3px 0; gap: 2px; } .slot .ring { width: 54px; height: 54px; } .slot .nm { font-size: 12px; } .slot .col .ms { width: 12px; height: 12px; }
   .hero-art { min-height: 340px; }
   .hero-info { gap: 8px; padding: 12px 20px; }
-  .sig-cards { margin: 4px 0 6px; } .sig-card { flex-basis: 76px; }
+  .sig-cards { --sig: 76px; margin: 4px 0 6px; }
 }
-@media (max-height: 760px) { .hero-info > .hint { display: none; } .sig-card { flex-basis: 64px; } .stack-top .card { --w: 128px !important; } .stack-top .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } }
+@media (max-height: 760px) { .hero-info > .hint { display: none; } .sig-cards { --sig: 64px; } .stack-top .card { --w: 128px !important; } .stack-top .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } }
 @media (max-height: 700px) { .sel-head, .hero-info > .hint { display: none; } .hero-info { gap: 5px; padding: 8px 20px; } }
 /* narrow windows: picture above, text below */
 @media (max-width: 860px) {
