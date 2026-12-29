@@ -73,6 +73,7 @@ try {
     const hand = await evalJs(`window.__rw.duel.zone(window.__rw.duel.me.id, "hand")?.count`);
     for (const [w, h] of [[1920, 1080], [1500, 950], [1366, 768], [1280, 720]]) {
       await size(w, h); await sleep(250);
+      check(await until(`(() => { const r = [...document.querySelectorAll(".relic")]; return r.length > 0 && r.every((e) => { const i = e.querySelector("img"); if (!i || !i.complete || !i.naturalWidth) return false; const a = i.getBoundingClientRect(), b = e.getBoundingClientRect(); return Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1 && Math.abs(a.top - b.top) < 1; }); })()`, 10000), `${n} relics, ${w}x${h}: every medallion shows its picture`);
       for (const p of await evalJs(MEASURE)) check(!p.wrong.length, `${n} relics, ${w}x${h}, ${p.side}: ${p.n} medallions ${p.wrong.join("; ")} (room to spare ${p.spare}px)`);
       const r = await send("Page.captureScreenshot", { format: "png" });
       fs.writeFileSync(path.join(out, `relics-${n}-${w}.png`), Buffer.from(r.result.data, "base64"));
@@ -83,6 +84,23 @@ try {
       const s = await evalJs(`(() => { const d = window.__rw.duel, z = (n) => d.zone(d.me.id, n); return { hand: z("hand").count, lib: z("library").count, board: (z("battlefield")?.cards ?? []).map((c) => c.identity.name), turn: d.view.turn, mine: d.view.activePlayerId === d.me.id, log: document.querySelector("#log").innerText.slice(0, 500) }; })()`);
       console.log("after keeping", hand, JSON.stringify(s));
       check(s.board.length === 1 && s.hand >= hand + 1, "the duel opens with a land in play and an extra card");
+    }
+  }
+  // the large picture beside the board, then the reveal of an elite's and a boss's relic
+  await size(1500, 950);
+  const shoot = async (name) => { const r = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(out, `relics-${name}.png`), Buffer.from(r.result.data, "base64")); };
+  await evalJs(`(() => { const e = document.querySelector(".relic"); for (const t of ["pointerover", "mouseover", "pointermove", "mousemove"]) e.dispatchEvent(new MouseEvent(t, { bubbles: true })); })()`);
+  check(await until(`(() => { const i = document.querySelector("#preview .medal img"); return !!i && i.complete && i.naturalWidth > 0; })()`, 8000), "pointing at a relic shows its picture large");
+  await shoot("preview");
+  for (const [tier, rid, from] of [["elite", INNISTRAD.rewards.eliteRelics[0].id, INNISTRAD.elites?.[0]?.id ?? ""], ["boss", Object.values(INNISTRAD.rewards.bossRelics)[0][0].id, INNISTRAD.bosses[0].id]]) {
+    await load(`(r) => { r.result = null; r.relics = r.relics.slice(0, 6); r.queue = [{ kind: "relic", id: "${rid}", tier: "${tier}", from: "${from}" }]; }`);
+    for (const [w, h] of [[1500, 950], [1366, 650]]) {
+      await size(w, h);
+      check(await until(`(() => { const i = document.querySelector(".rr-medal img"); return !!i && i.complete && i.naturalWidth > 0; })()`, 10000), `${tier} relic, ${w}x${h}: the reveal shows its picture`);
+      await sleep(300);
+      const b = await evalJs(`Math.round(document.querySelector('[data-run="ackRelic"]').getBoundingClientRect().bottom)`);
+      check(b <= h, `${tier} relic, ${w}x${h}: Continue is in sight (${b})`);
+      await shoot(`reveal-${tier}-${w}`);
     }
   }
   console.log(problems.length ? `${problems.length} PROBLEMS` : "relics OK");

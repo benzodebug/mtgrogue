@@ -9,7 +9,9 @@ export {};
 
 const { PLANES, enemiesOf, enemyById } = await import("../src/planes/index.ts");
 const { cardInfo, isPlayable, isBasic, total, powerOf } = await import("../src/cards.ts");
-const { relicById } = await import("../src/relics.ts");
+const { relicById, allRelics } = await import("../src/relics.ts");
+const { RELIC_ART } = await import("../src/relicart.ts");
+const PICTURES: Record<string, string> = JSON.parse((await import("node:fs")).readFileSync("src/data/images.json", "utf8"));
 const R = await import("../src/run.ts");
 const { CHARACTERS } = await import("../src/characters.ts");
 
@@ -17,6 +19,18 @@ let fails = 0;
 const fail = (s: string) => { fails++; console.log("FAIL " + s); };
 
 // ---- 1. data ----------------------------------------------------------------------------------------------------
+// every relic, curse, modifier and signature has a picture of its own, and the game knows where it is
+{
+  const used = new Map<string, string>();
+  for (const r of allRelics()) {
+    const a = RELIC_ART[r.id], key = a && `${a.name}|${a.set}`;
+    if (!a) fail(`relic ${r.id} has no picture (src/relicart.ts)`);
+    else if (!PICTURES[key]) fail(`relic ${r.id}: picture ${key} isn't in images.json (node scripts/fetch-images.mjs)`);
+    else if (used.has(key)) fail(`relics ${used.get(key)} and ${r.id} share a picture`);
+    used.set(key, r.id);
+  }
+  console.log(`  ${allRelics().length} relics, curses and signatures with a picture`);
+}
 for (const p of PLANES) {
   const ids = new Set<string>();
   for (const e of enemiesOf(p)) {

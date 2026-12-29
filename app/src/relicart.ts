@@ -1,0 +1,65 @@
+// The picture of every relic, curse, plane modifier and enemy signature: the art of a real card that shows such a thing.
+// Only the picture is used. After a change: node scripts/fetch-images.mjs (test/plane-check.ts looks for gaps).
+type Art = { name: string; set: string };
+const art = (name: string, set: string): Art => ({ name, set });
+
+export const RELIC_ART: Record<string, Art> = {
+  // starters
+  hearthward_pendant: art("Pristine Talisman", "C21"),
+  seers_lens: art("Lens of Clarity", "KTK"),
+  spiteful_thorn: art("Thorn of Amethyst", "LRW"),
+  rusty_training_sword: art("Short Sword", "M21"),
+  wurmroot_acorn: art("Acorn Catapult", "CMD"),
+  borrowed_hourglass: art("Hourglass of the Lost", "M3C"),
+  paper_lantern: art("Reito Lantern", "CNS"),
+  ringmasters_whip: art("Whip of Erebos", "DSC"),
+  moon_worn_collar: art("Wolfir Silverheart", "AVR"),
+  conclave_seedpod: art("Selesnya Signet", "PLST"),
+  cracked_chalice: art("Chalice of Life", "INR"),
+  overcharged_coil: art("Izzet Signet", "FRC"),
+  boneyard_lantern: art("Soul-Guide Lantern", "EOC"),
+  masons_chisel: art("Sculpting Steel", "MOC"),
+  tidepool_vial: art("Aether Vial", "2X2"),
+  // shops
+  surveyors_stake: art("Surveyor's Scope", "CMA"),
+  sunrise_tonic: art("Elixir of Immortality", "C21"),
+  watchtower_bell: art("Temple Bell", "C16"),
+  empty_hand_idol: art("Jade Idol", "CHK"),
+  mires_patience: art("Bojuka Bog", "SOC"),
+  // Innistrad
+  crimson_moon: art("Blood Moon", "2XM"),
+  bloodstained_sigil: art("Sign in Blood", "DSC"),
+  necromantic_grimoire: art("Grimoire of the Dead", "C19"),
+  howlmoon_totem: art("Full Moon's Rise", "ISD"),
+  cathars_oath: art("Cathar's Shield", "EMN"),
+  demonlord_ledger: art("Bloodletter Quill", "RAV"),
+  helvault_shard: art("Helvault", "INR"),
+  gravecallers_bell: art("Ghoulcaller's Bell", "ISD"),
+  cursed_reliquary: art("Altar of the Lost", "DKA"),
+  moonsilver_charm: art("Moonsilver Key", "MID"),
+  gravedust_pouch: art("Executioner's Hood", "DKA"),
+  graveyard_chill: art("Haunted Fengraf", "C18"),
+  voldaren_feast: art("Feast of Blood", "ZEN"),
+  mikaeus_blessing: art("Rally the Peasants", "INR"),
+  demonlord_pact: art("Demonic Pact", "FDN"),
+  // Zendikar
+  roil_surge: art("Roiling Terrain", "WWK"),
+  hedron_field_shard: art("Hedron Archive", "FDN"),
+  goma_fada_drum: art("Springleaf Drum", "ECL"),
+  baloth_tooth_collar: art("Basilisk Collar", "FDN"),
+  trapfinders_spyglass: art("Sorcerous Spyglass", "FDN"),
+  unmade_crown: art("Crown of Empires", "M12"),
+  brood_cradle: art("Awakening Zone", "SOC"),
+  living_heart: art("Khalni Heart Expedition", "CMM"),
+  climbers_hookline: art("Grappling Hook", "C17"),
+  roilstone_amulet: art("Amulet of Vigor", "WWK"),
+  expedition_banner: art("Heraldic Banner", "FDN"),
+  brood_mark: art("Corpsehatch", "DDP"),
+  fallen_toll: art("Malakir Bloodwitch", "VOC"),
+  wild_locus: art("Oran-Rief, the Vastwood", "SOC"),
+  prison_breaks: art("Eye of Ugin", "MM2"),
+  // the shop's services
+  service_heal: art("Healing Salve", "DVD"),
+  service_sell: art("Trading Post", "MSC"),
+  service_remove: art("Merchant Scroll", "8ED"),
+};

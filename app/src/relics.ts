@@ -260,6 +260,7 @@ export const isSeatCard = (name: string) => SEAT_NAMES.includes(name);
 const REGISTRY = new Map<string, Relic>();
 export function registerRelics(list: Relic[]) { for (const r of list) REGISTRY.set(r.id, r); }
 registerRelics([...Object.values(RELICS), ...Object.values(CURSES)]);
+export const allRelics = () => [...REGISTRY.values()];
 export const relicById = (id: string) => REGISTRY.get(id) ?? null;
 export const relicByName = (name: string) => [...REGISTRY.values()].find((r) => r.name === name) ?? null;
 /** Relics and curses named in a text (for previews: an event choice that gives one shows it). */

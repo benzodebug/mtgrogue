@@ -4,12 +4,14 @@
 // Only what's missing is looked up (--all: everything again). Run after fetch-cards / fetch-tokens: node scripts/fetch-images.mjs
 import fs from "node:fs";
 import { CHARACTERS } from "../src/characters.ts";
+import { RELIC_ART } from "../src/relicart.ts";
 
 const FILE = "src/data/images.json";
 const old = fs.existsSync(FILE) && !process.argv.includes("--all") ? JSON.parse(fs.readFileSync(FILE, "utf8")) : {};
 const read = (f) => { const d = JSON.parse(fs.readFileSync(f, "utf8")); return Array.isArray(d) ? d : d.cards ?? d.tokens ?? Object.values(d); };
 const jobs = [
   ...CHARACTERS.map(({ portrait: p }) => ({ key: `${p.name}|${p.set}`, ask: { name: p.name, set: p.set.toLowerCase() } })),
+  ...Object.values(RELIC_ART).map((p) => ({ key: `${p.name}|${p.set}`, ask: { name: p.name, set: p.set.toLowerCase() } })),
   ...read("src/data/cards.json").map((c) => ({ key: `${c.name}|${c.set}`, ask: { name: c.name, set: c.set.toLowerCase() } })),
   ...read("src/data/tokens.json").map((t) => ({ key: `${t.name}|${t.set}|#${t.num}`, ask: { set: t.set.toLowerCase(), collector_number: String(t.num) } })),
 ];
@@ -23,7 +25,7 @@ for (let i = 0; i < todo.length; i += 75) {
   const batch = todo.slice(i, i + 75);
   let res;
   for (let t = 0; ; t++) {
-    res = await fetch("https://api.scryfall.com/cards/collection", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": "Roguewalker/0.0.1 (fan project)" }, body: JSON.stringify({ identifiers: batch.map((j) => j.ask) }) });
+    res = await fetch("https://api.scryfall.com/cards/collection", { method: "POST", headers: { "Content-Type": "application/json", Accept: "application/json", "User-Agent": "card-image-script/1.0" }, body: JSON.stringify({ identifiers: batch.map((j) => j.ask) }) });
     if (res.status !== 429 || t > 5) break;
     await sleep(5000 * (t + 1));
   }

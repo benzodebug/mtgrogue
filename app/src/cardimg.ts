@@ -5,6 +5,7 @@
 import "./vendor/images.js"; // sets window.CardImages
 import KNOWN_IDS from "./data/images.json";
 import { frontOf, setOf } from "./cards.ts";
+import { RELIC_ART } from "./relicart.ts";
 
 declare global {
   interface Window {
@@ -55,6 +56,12 @@ export function imageByName(name: string, setCode?: string, num?: string): strin
 }
 
 export const artCrop = (name: string, set: string) => imageByName(name, set)?.replace("/normal/", "/art_crop/") ?? null;
+
+/** A relic's picture, to be laid over its symbol (which shows until the picture is there). */
+export function relicPic(id: string | undefined): string {
+  const a = id ? RELIC_ART[id] : undefined, url = a && artCrop(a.name, a.set);
+  return url ? `<img src="${url.replace(/"/g, "&quot;")}" alt="" onerror="this.remove()">` : "";
+}
 
 export const onImagesUpdate = (cb: () => void) => window.CardImages.onUpdate(cb);
 

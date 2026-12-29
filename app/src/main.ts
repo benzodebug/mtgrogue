@@ -1,6 +1,6 @@
 // Roguewalker: the character select, the duel table, and the switching between them and the run screens
 // (runscreen.ts) and the collection & deck screen (deckbuilder.ts). The run's rules are in run.ts, planes in planes/.
-import { imageByName, artCrop, onImagesUpdate, preloadCards } from "./cardimg.ts";
+import { imageByName, artCrop, relicPic, onImagesUpdate, preloadCards } from "./cardimg.ts";
 import { explainKeyword } from "./vendor/keywords.js";
 import type { CardView, GameViewDto, Prompt, PromptOutput, TargetRef, AvailableAction, StepKind } from "@manabrew/protocol";
 import { Duel, isVisible, type LogEntry } from "./duel.ts";
@@ -138,7 +138,7 @@ function renderSelect() {
           <div><span>Life</span><b>${relic ? startingLifeOf({ baseLife: 20, relics: [relic] }) : 20}</b><small>${sameRoom(lifeNote(relic), CHARACTERS.map((c) => lifeNote(c.starterRelic)))}</small></div>
           <div><span>Start</span><b>5 packs</b><small>new cards every run</small></div>
         </div>
-        ${relic ? `<div class="relic-card"><div class="medal">${esc(relic.glyph)}</div><div><span class="tag">Starter relic</span><b>${esc(relic.name)}</b><p>${sameRoom(relic.text, CHARACTERS.map((c) => c.starterRelic?.text ?? ""))}</p></div></div>` : ""}
+        ${relic ? `<div class="relic-card"><div class="medal">${esc(relic.glyph)}${relicPic(relic.id)}</div><div><span class="tag">Starter relic</span><b>${esc(relic.name)}</b><p>${sameRoom(relic.text, CHARACTERS.map((c) => c.starterRelic?.text ?? ""))}</p></div></div>` : ""}
         <div class="signature"><span class="tag">Signature cards <small>(always yours)</small></span><div class="sig-cards" style="--n:${Math.max(...CHARACTERS.map((c) => startingCards(c).length))}">${signature}</div>
           <p class="hint">${sameRoom(packNote(ch), CHARACTERS.map(packNote))}</p></div>
         <p class="hint">First stop: ${esc(PLANES[0].name)}, ${esc(PLANES[0].tagline.toLowerCase())}.</p>
@@ -579,7 +579,7 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
   const relicCards = duel.relicCards(p.id);
   const relics = relicCards.map((c) => {
     const r = relicByName(c.identity.name);
-    return `<div class="relic ${r?.curse ? "curse" : ""} ${r?.kind ?? ""}" data-card="${esc(c.id)}" title="${esc(c.identity.name)}: ${esc(r?.text ?? c.text)}">${esc(r?.glyph ?? "✦")}</div>`;
+    return `<div class="relic ${r?.curse ? "curse" : ""} ${r?.kind ?? ""}" data-card="${esc(c.id)}" title="${esc(c.identity.name)}: ${esc(r?.text ?? c.text)}">${esc(r?.glyph ?? "✦")}${relicPic(r?.id)}</div>`;
   }).join("");
   return `<div class="plate ${side}${active} ${mate ? "mate" : ""} ${tgt}" data-player="${esc(p.id)}">
     <div class="avatar">${art ? `<img src="${esc(art)}" alt="">` : `<span>☀</span>`}</div>
@@ -991,7 +991,7 @@ function renderPreview() {
   if (!c) return;
   const relic = relicByName(c.identity.name);
   if (relic) {
-    el.innerHTML = `<div class="relic-card big"><div class="medal">${esc(relic.glyph)}</div><div><span class="tag">Relic</span><b>${esc(relic.name)}</b><p>${esc(relic.text)}</p></div></div>`;
+    el.innerHTML = `<div class="relic-card big ${relic.curse ? "curse" : relic.kind === "plane" ? "plane" : relic.kind === "signature" ? "sig" : ""}"><div class="medal">${esc(relic.glyph)}${relicPic(relic.id)}</div><div><span class="tag">${relic.curse ? "Curse" : relic.kind === "plane" ? "This plane" : relic.kind === "signature" ? "Signature ability" : "Relic"}</span><b>${esc(relic.name)}</b><p>${esc(relic.text)}</p></div></div>`;
     return;
   }
   const kw = c.keywords.map((k) => { const e = explainKeyword(k); return e ? `<small><b>${esc(k)}</b>: ${esc(e)}</small>` : ""; }).filter(Boolean).join("<br>");

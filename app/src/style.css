@@ -505,7 +505,7 @@ body[data-screen="duel"] .status { visibility: hidden; }
 /* ---- relics on the table --------------------------------------------------------------------------------------- */
 .avatar img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
 /* centred rows of four; more than eight are drawn smaller, five to a row, so the plate keeps its width and the piles their place */
-.plate .relics { display: flex; flex-wrap: wrap; justify-content: center; gap: 9px; width: 134px; min-height: 26px; padding: 3px 0; }
+.plate .relics { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px; width: 134px; min-height: 26px; padding: 3px 0; }
 /* short windows: a smaller portrait, so the enemy's plate fits its space */
 @media (max-height: 820px) {
   .plate { gap: 2px; padding: 4px; }
@@ -519,13 +519,20 @@ body[data-screen="duel"] .status { visibility: hidden; }
   background: radial-gradient(circle at 35% 30%, #fff4c9, #e3b45a 55%, #8a6224);
   box-shadow: 0 0 0 2px #1a1206, 0 0 0 3px #b88a3a, 0 3px 8px rgba(0, 0, 0, .6);
 }
-.relic { width: 26px; height: 26px; font-size: 14px; cursor: help; }
+/* the picture lies over the symbol; the rim's colour says what it is: gold relic, red curse, rose plane, copper signature */
+.relic > img, .medal > img, .rchip i > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.relic, .medal { position: relative; --rim: #c99a45; overflow: hidden; }
+.relic { width: 28px; height: 28px; font-size: 14px; cursor: help; box-shadow: 0 0 0 1px #1a1206, 0 0 0 3px var(--rim), 0 3px 8px rgba(0, 0, 0, .6); }
 .relic:hover { box-shadow: 0 0 0 2px #1a1206, 0 0 0 3px var(--gold-hi), 0 0 14px rgba(227, 180, 90, .7); }
-.relic-card { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; background: linear-gradient(#1a160e, #100d08); border: 1px solid #5a4a26; }
-.relic-card .medal { flex: none; width: 46px; height: 46px; font-size: 22px; }
+.relic-card { display: flex; gap: 14px; align-items: center; padding: 10px 12px; border-radius: 12px; background: linear-gradient(#1a160e, #100d08); border: 1px solid #5a4a26; }
+/* everywhere else: a framed picture, like the art window of a card */
+.medal { border-radius: 8px; box-shadow: 0 0 0 1px #000, 0 0 0 2px var(--rim), 0 4px 12px rgba(0, 0, 0, .7); }
+.relic-card .medal { flex: none; align-self: stretch; width: 84px; min-height: 62px; font-size: 26px; }
+.relic-card > div:last-child { min-width: 0; flex: 1; }
 .relic-card b { display: block; font: 700 15px var(--display); color: var(--gold-hi); }
 .relic-card p { margin: 2px 0 0; font-size: 12.5px; color: var(--text); }
-.relic-card.big .medal { width: 64px; height: 64px; font-size: 30px; }
+.relic-card.big { flex-direction: column; align-items: stretch; }
+.relic-card.big .medal { width: 100%; height: auto; aspect-ratio: 4 / 3; font-size: 60px; }
 .tag { display: block; font: 700 10px var(--display); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
 
 /* ---- two against two (coop.ts): two seats and two fields on each side, cards sized to fit their half ------------------ */
@@ -606,6 +613,8 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 .run-deck { font: 700 16px var(--display); color: var(--text); }
 .run-relics { flex: 1 1 200px; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .run-relics .rchip { flex: none; }
+/* many relics: pictures only, a little larger; the name and text show on pointing at one */
+.run-relics.many { gap: 8px; } .run-relics.many .rchip { padding: 3px; } .run-relics.many .rchip b { display: none; } .run-relics.many .rchip i { width: 34px; height: 34px; }
 .run-buttons { margin-left: auto; display: flex; gap: 8px; }
 
 .rchip {
@@ -613,15 +622,15 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
   background: #15120b; border: 1px solid #5a4a26; font-size: 12px; color: var(--gold-hi);
 }
 .rchip i {
-  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; font-style: normal; font-size: 12px; color: #4a2c06;
+  position: relative; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 1px #c99a45; font-style: normal; font-size: 12px; color: #4a2c06;
   background: radial-gradient(circle at 35% 30%, #fff4c9, #e3b45a 55%, #8a6224);
 }
 .rchip b { font: 700 12px var(--display); letter-spacing: .03em; white-space: nowrap; }
 .encounter .sel-buttons .btn.big, .panel-card .sel-buttons .btn.big { font-size: 15px; letter-spacing: .1em; white-space: nowrap; }
 .rchip.k-curse { background: #1a0d0b; border-color: #7a3a2e; color: #f3b3a6; }
-.rchip.k-curse i { background: radial-gradient(circle at 35% 30%, #ffd2c8, #c9584a 55%, #5e1f18); color: #2a0806; }
+.rchip.k-curse i { box-shadow: 0 0 0 1px #c0503e; background: radial-gradient(circle at 35% 30%, #ffd2c8, #c9584a 55%, #5e1f18); color: #2a0806; }
 .rchip.k-plane { background: #140b12; border-color: #7a2e4a; color: #f1b5c8; padding: 5px 14px 5px 5px; }
-.rchip.k-plane i { width: 28px; height: 28px; font-size: 15px; background: radial-gradient(circle at 35% 30%, #ffd0dc, #b4385e 55%, #4a0f22); color: #22040e; }
+.rchip.k-plane i { width: 34px; height: 34px; font-size: 15px; box-shadow: 0 0 0 1px #a8476a; background: radial-gradient(circle at 35% 30%, #ffd0dc, #b4385e 55%, #4a0f22); color: #22040e; }
 .rchip.k-plane b { font-size: 14px; }
 
 .plane-banner { width: min(1100px, 100%); display: flex; align-items: end; justify-content: space-between; gap: 18px; padding: 6px 4px 0; }
@@ -694,13 +703,14 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 .relic-card.sig b { color: #f6c98a; }
 .relic-card.plane { background: linear-gradient(#1a0c14, #10070c); border-color: #7a2e4a; }
 .relic-card.plane b { color: #f1b5c8; }
-.relic-card.plane .medal { background: radial-gradient(circle at 35% 30%, #ffd0dc, #b4385e 55%, #4a0f22); color: #22040e; box-shadow: 0 0 0 2px #1a0610, 0 0 0 3px #a8476a, 0 3px 8px rgba(0, 0, 0, .6); }
-.relic-card.curse .medal { background: radial-gradient(circle at 35% 30%, #ffd2c8, #c9584a 55%, #5e1f18); color: #2a0806; }
+.relic-card.plane .medal { background: radial-gradient(circle at 35% 30%, #ffd0dc, #b4385e 55%, #4a0f22); color: #22040e; --rim: #a8476a; }
+.relic-card.sig .medal { --rim: #b8743a; }
+.relic-card.curse .medal { --rim: #c0503e; background: radial-gradient(circle at 35% 30%, #ffd2c8, #c9584a 55%, #5e1f18); color: #2a0806; }
 .relic-card.curse { background: linear-gradient(#1c0f0d, #110908); border-color: #7a3a2e; }
 .relic-card.curse b { color: #f3b3a6; }
-.relic.curse { filter: hue-rotate(-40deg) saturate(1.4); }
-.relic.plane { filter: hue-rotate(-70deg) saturate(1.3); }
-.relic.signature { filter: hue-rotate(-20deg) saturate(1.5); }
+.relic.curse { --rim: #c0503e; }
+.relic.plane { --rim: #a8476a; }
+.relic.signature { --rim: #b8743a; }
 
 /* the crossroads: normal or elite */
 .crossroads { display: grid; justify-items: center; gap: 10px; text-align: center; }
@@ -740,13 +750,13 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 .choice b { font: 700 15px var(--display); color: var(--gold-hi); }
 .choice span { font-size: 12.5px; color: var(--muted); }
 .ch-relic { display: flex; align-items: center; gap: 10px; margin-top: 6px; padding: 6px 10px 6px 6px; border-radius: 9px; background: #17130b; border: 1px solid #4a3d22; }
-.ch-relic .medal { flex: none; width: 30px; height: 30px; font-size: 15px; font-style: normal; }
+.ch-relic .medal { flex: none; width: 50px; height: 36px; border-radius: 6px; font-size: 15px; font-style: normal; }
 .ch-relic > span { display: grid; gap: 1px; }
 .ch-relic b { font: 700 13px var(--display); color: var(--gold-hi); }
 .ch-relic small { font-size: 11.5px; color: var(--text); }
 .ch-relic.curse { background: #1a0d0b; border-color: #7a3a2e; }
 .ch-relic.curse b { color: #f3b3a6; }
-.ch-relic.curse .medal { background: radial-gradient(circle at 35% 30%, #ffd2c8, #c9584a 55%, #5e1f18); color: #2a0806; }
+.ch-relic.curse .medal { --rim: #c0503e; background: radial-gradient(circle at 35% 30%, #ffd2c8, #c9584a 55%, #5e1f18); color: #2a0806; }
 .choice em { font-size: 12px; font-style: normal; color: #e58a7a; }
 .choice:not(:disabled):hover { border-color: var(--gold); background: #17140d; }
 .choice:disabled { cursor: not-allowed; opacity: .55; }
@@ -866,18 +876,26 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 
 /* the relic reveal: elite in ember gold, boss in blood red with a slower, larger burst */
 .relic-reveal { gap: 10px; }
-.rr-stage { position: relative; width: 170px; height: 170px; display: grid; place-items: center; }
-.rr-rays { position: absolute; inset: 0; border-radius: 50%; background: repeating-conic-gradient(rgba(246, 221, 154, .28) 0 8deg, transparent 8deg 24deg); -webkit-mask-image: radial-gradient(#000 20%, transparent 70%); mask-image: radial-gradient(#000 20%, transparent 70%); animation: rr-spin 18s linear infinite, rr-in .8s ease-out both; }
-.rr-medal { width: 92px; height: 92px; font-size: 42px; animation: rr-pop .7s cubic-bezier(.2, .9, .3, 1.3) both .1s; }
+.rr-stage { position: relative; width: 270px; height: 200px; display: grid; place-items: center; }
+.rr-rays { position: absolute; inset: -50px 0 -20px; border-radius: 50%; background: repeating-conic-gradient(rgba(246, 221, 154, .28) 0 8deg, transparent 8deg 24deg); -webkit-mask-image: radial-gradient(#000 20%, transparent 70%); mask-image: radial-gradient(#000 20%, transparent 70%); animation: rr-spin 18s linear infinite, rr-in .8s ease-out both; }
+.rr-medal { width: 224px; height: 164px; border-radius: 12px; font-size: 60px; box-shadow: 0 0 0 2px #000, 0 0 0 5px var(--rim), 0 12px 40px rgba(0, 0, 0, .8), 0 0 50px rgba(227, 180, 90, .35); animation: rr-pop .7s cubic-bezier(.2, .9, .3, 1.3) both .1s; }
 .rr-text { max-width: 520px; margin: 0; font-size: 15px; line-height: 1.5; color: var(--text); }
 .relic-reveal.t-boss { border-color: #7a3a2e; box-shadow: 0 0 0 1px #000, 0 30px 80px rgba(0, 0, 0, .6), 0 0 80px rgba(200, 50, 50, .22); }
 .relic-reveal.t-boss .tag { color: #ff9b8a; }
 .relic-reveal.t-boss .rr-rays { background: repeating-conic-gradient(rgba(255, 110, 90, .3) 0 6deg, transparent 6deg 18deg); animation-duration: 12s, 1.2s; }
-.relic-reveal.t-boss .rr-stage { width: 210px; height: 210px; }
-.relic-reveal.t-boss .rr-medal { width: 110px; height: 110px; font-size: 52px; background: radial-gradient(#7a1f1a, #2a0806); box-shadow: 0 0 0 3px #1a0503, 0 0 0 5px #c0503e, 0 0 40px rgba(255, 90, 60, .6); animation-duration: 1s; color: #ffe3d6; text-shadow: 0 0 12px rgba(255, 150, 120, .8); }
+.relic-reveal.t-boss .rr-stage { width: 320px; height: 236px; }
+.relic-reveal.t-boss .rr-medal { width: 270px; height: 198px; font-size: 70px; background: radial-gradient(#7a1f1a, #2a0806); box-shadow: 0 0 0 3px #1a0503, 0 0 0 5px #c0503e, 0 0 40px rgba(255, 90, 60, .6); animation-duration: 1s; color: #ffe3d6; text-shadow: 0 0 12px rgba(255, 150, 120, .8); }
 @keyframes rr-spin { to { rotate: 360deg; } }
 @keyframes rr-in { from { opacity: 0; scale: .3; } to { opacity: 1; scale: 1; } }
 @keyframes rr-pop { from { opacity: 0; scale: .2; filter: brightness(3); } to { opacity: 1; scale: 1; filter: none; } }
+
+/* low windows: the picture beside the text, so Continue stays in sight */
+@media (max-height: 940px) and (min-width: 861px) {
+  body:has(.relic-reveal) .plane-banner { display: none; }
+  .panel-card.relic-reveal { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-content: center; gap: 6px 28px; padding: 14px 40px; text-align: left; }
+  .relic-reveal .rr-stage { grid-area: 1 / 1 / span 5 / 2; }
+  .relic-reveal .sel-buttons { justify-content: flex-start; }
+}
 
 /* less motion: no flying cards, spinning rays or foil sweeps; everything is shown at once */
 :root[data-motion="reduced"] .bw-foil, :root[data-motion="off"] .bw-foil,
@@ -923,13 +941,13 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 .price s { opacity: .65; font-weight: 400; }
 .ware-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .ware-grid > div { display: grid; gap: 7px; align-content: start; }
-.ware { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 4px 9px; align-items: center; padding: 8px 10px; border-radius: 11px; background: #101317; border: 1px solid #3e3420; }
-.ware .medal { width: 34px; height: 34px; font-size: 16px; }
+.ware { display: grid; grid-template-columns: 60px minmax(0, 1fr); gap: 4px 9px; align-items: center; padding: 8px 10px; border-radius: 11px; background: #101317; border: 1px solid #3e3420; }
+.ware .medal { width: 58px; height: 46px; font-size: 18px; }
 .ware b { font: 700 13.5px var(--display); color: var(--gold-hi); }
 .ware p { margin: 0; font-size: 11.5px; line-height: 1.35; color: var(--muted); }
 .ware .price { grid-column: 1 / -1; }
 .ware.sold > :not(.price) { opacity: .4; }
-.ware-pack { width: 34px; height: 50px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px #000, 0 0 0 2px #6d5a35; }
+.ware-pack { justify-self: center; width: 34px; height: 50px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px #000, 0 0 0 2px #6d5a35; }
 .ware-pack.t-elite { box-shadow: 0 0 0 1px #000, 0 0 0 2px #a3212e, 0 0 10px rgba(180, 48, 74, .5); }
 .ware-pack img { width: 100%; height: 100%; object-fit: cover; display: block; }
 @media (max-width: 900px) {
