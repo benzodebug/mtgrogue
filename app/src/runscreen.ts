@@ -157,7 +157,7 @@ export class RunScreen {
         <div class="facts"><div><span>Their life</span><b>${life}</b></div><div><span>Your life</span><b>${myLife}</b><small>${myLife !== r.life ? "with relics and curses" : "carries over"}</small></div><div><span>Their colours</span><b>${[...e.colors].map((c) => COLOR_GLYPH[c]).join(" ")}</b><small>${e.deck.cards.reduce((n, c) => n + c.count, 0)} cards</small></div></div>
         ${extras}
         ${this.relicCardHtml(p.modifier, "Plane modifier")}
-        <p class="hint">You begin every duel with a basic land in play and ${PLAYER.openingCards === 1 ? "an extra card" : `${PLAYER.openingCards} extra cards`}. Winning heals you ${e.tier === "boss" ? "to full" : PLAYER.healAfterWin}.</p>
+        <p class="hint">You begin every duel with a basic land in play and ${PLAYER.openingCards === 1 ? "an extra card" : `${PLAYER.openingCards} extra cards`}. ${e.tier === "boss" ? "Beating the boss heals you to full." : "The life you have left carries over to the next fight."}</p>
         ${ok ? "" : `<p class="warn">Your deck has fewer than ${DECK_RULES.minDeck} cards. Open Collection & deck first.</p>`}
         <div class="sel-buttons"><button class="btn big" data-run="deck">Collection & deck</button><button class="btn primary big" data-run="fight" ${ok ? "" : "disabled"}>${e.tier === "boss" ? "Face the boss" : "Fight"}</button></div>
       </div>

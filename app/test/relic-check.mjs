@@ -91,7 +91,22 @@ try {
   const shoot = async (name) => { const r = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(out, `relics-${name}.png`), Buffer.from(r.result.data, "base64")); };
   await evalJs(`(() => { const e = document.querySelector(".relic"); for (const t of ["pointerover", "mouseover", "pointermove", "mousemove"]) e.dispatchEvent(new MouseEvent(t, { bubbles: true })); })()`);
   check(await until(`(() => { const i = document.querySelector("#preview .medal img"); return !!i && i.complete && i.naturalWidth > 0; })()`, 8000), "pointing at a relic shows its picture large");
-  await shoot("preview");
+  await sleep(200); await shoot("preview");
+  const point = (x, y) => send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  const at = (sel, n = 0) => evalJs(`(() => { const b = document.querySelectorAll('${sel}')[${n}].getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+  const seen = () => evalJs(`(() => { const p = document.querySelector("#preview"), a = p.getBoundingClientRect(), on = getComputedStyle(p).visibility === "visible"; const hit = (q) => [...document.querySelectorAll(q)].some((e) => { const b = e.getBoundingClientRect(); return b.width && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }); return { on, inside: a.left >= 0 && a.top >= 0 && a.right <= innerWidth && a.bottom <= innerHeight, button: hit(".promptbar"), board: Math.round(document.querySelector("#board").getBoundingClientRect().width), log: !!document.querySelector("#log")?.offsetHeight }; })()`);
+  for (const [w, h] of [[1920, 1080], [1500, 950], [1366, 650], [1280, 720]]) {
+    await size(w, h); await point(w / 2, h * .32); await sleep(500);
+    const idle = await seen(); check(!idle.on && !idle.log && idle.board > w - 40, `${w}x${h}: no log, no picture while pointing at nothing, the board is as wide as the window ${JSON.stringify(idle)}`);
+    for (const [sel, n] of [["#hand .hc", 0], ["#hand .hc", 6], [".relic", 0]]) {
+      const [x, y] = await at(sel, n); await point(x, y); await sleep(450);
+      const s = await seen(); check(s.on && s.inside && !s.button, `${w}x${h}: pointing at ${sel} ${n} shows the picture, off the buttons ${JSON.stringify(s)}`);
+      const under = await evalJs(`(() => { const p = document.querySelector("#preview").getBoundingClientRect(); return ${x} > p.left && ${x} < p.right && ${y} > p.top && ${y} < p.bottom; })()`); check(!under, `${w}x${h}: the picture isn't over ${sel} ${n}`);
+      if (n === 6) await shoot(`hover-${w}`);
+    }
+    await point(w / 2, h * .32); await sleep(300); check(!(await seen()).on, `${w}x${h}: the picture goes away again`);
+  }
+  await size(1500, 950);
   for (const [tier, rid, from] of [["elite", INNISTRAD.rewards.eliteRelics[0].id, INNISTRAD.elites?.[0]?.id ?? ""], ["boss", Object.values(INNISTRAD.rewards.bossRelics)[0][0].id, INNISTRAD.bosses[0].id]]) {
     await load(`(r) => { r.result = null; r.relics = r.relics.slice(0, 6); r.queue = [{ kind: "relic", id: "${rid}", tier: "${tier}", from: "${from}" }]; }`);
     for (const [w, h] of [[1500, 950], [1366, 650]]) {

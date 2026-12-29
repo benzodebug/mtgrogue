@@ -7,7 +7,7 @@
 //  - Anything waiting for the player (a reward to pick, a shop, choosing cards from the collection, the result of
 //    an event) goes into `queue`; the run moves to the next step when the queue is empty, no fight is pending and
 //    the node is done.
-//  - Life carries over between duels; above maxLife it drops back after a duel; beating a boss heals to maxLife.
+//  - Life carries over between duels; above maxLife it drops back after a duel; only beating a boss heals (to maxLife).
 import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import type { Decklist } from "./decks.ts";
 import type { Loadout } from "./relics.ts";
@@ -23,7 +23,7 @@ export const BASE_LIFE = 20;
 export const START_GOLD = 30;
 /** Deck rules (configurable here; the deckbuilder and the fight check use them). */
 /** What makes the player stronger than a plain duel would (tuned with test/winrate.ts). */
-export const PLAYER = { openingCards: 1, openingLand: true, healAfterWin: 6 };
+export const PLAYER = { openingCards: 1, openingLand: true };
 export const DECK_RULES = { minDeck: 30, maxCopies: 4 };
 /**
  * The shop step's stock and prices (gold). Cards: `cards` in all: `themed` hand-picked ones of the character
@@ -307,7 +307,8 @@ function shopCards(r: Run, rnd: () => number, exclude: string[] = []): ShopCard[
   const opts = { plane: planeOf(r), planeNo: r.planeNo, collection: collectionOf(r), deck, power: SHOP.power, planeShare: 1 };
   const left = (CHARACTERS.find((c) => c.id === r.charId)?.pack.cards ?? []).filter((n) => !exclude.includes(n) && (opts.collection.get(n) ?? 0) < 4 && powerOf(n) >= SHOP.power[0]);
   const themed: string[] = [];
-  while (themed.length < SHOP.themed && left.length) themed.push(left.splice(Math.floor(rnd() * left.length), 1)[0]);
+  for (const pool of [left.filter((n) => fitsIdentity(n, id)), left.filter((n) => !fitsIdentity(n, id))]) // those that fit the deck as it is now come first
+    while (themed.length < SHOP.themed && pool.length) themed.push(pool.splice(Math.floor(rnd() * pool.length), 1)[0]);
   const own = [...themed, ...offerCards({ ...opts, count: SHOP.onColour - themed.length, exclude: [...exclude, ...themed], filter: (n) => !!cardInfo(n)?.colors.length && fitsIdentity(n, id) }, rnd)];
   const rest = offerCards({ ...opts, count: SHOP.cards - own.length, exclude: [...exclude, ...own] }, rnd);
   const cards: ShopCard[] = [...own, ...rest].map((name) => ({ name, price: Math.max(5, Math.round((priceOf(name) * SHOP.factor) / 5) * 5), sold: false }));
@@ -403,11 +404,11 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number) {
   r.stats.fights++;
   if (e.tier === "elite") r.stats.elites++;
   if (e.tier === "boss") r.stats.bosses++;
-  r.life = e.tier === "boss" ? r.maxLife : Math.min(r.maxLife, lifeLeft + PLAYER.healAfterWin);
+  r.life = e.tier === "boss" ? r.maxLife : Math.min(r.maxLife, Math.max(1, lifeLeft));
   const gold = Math.round(f.reward.gold[0] + rnd() * (f.reward.gold[1] - f.reward.gold[0]));
   r.gold += gold;
   r.stats.gold += gold;
-  tell(r, `Beat ${e.name}${e.tier === "boss" ? " and healed to full" : ` with ${Math.max(0, lifeLeft)} life left, rested to ${r.life}`}.`);
+  tell(r, `Beat ${e.name}${e.tier === "boss" ? " and healed to full" : ` with ${Math.max(0, lifeLeft)} life left`}.`);
   // the rewards: a booster (straight into the collection), a curated pick, and for elites a relic, always
   const tier = f.reward.relic === "elite" ? "elite" : "normal";
   let packCards: string[] = [];

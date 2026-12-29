@@ -878,7 +878,7 @@ function resultBar(v: GameViewDto): string {
     const foe = esc(ui.opponent!.name);
     text = !win ? `${foe} won. The run is over.`
       : ui.opponent!.tier === "boss" ? `You beat ${foe}! Your life is back to ${r.maxLife}.`
-      : `You beat ${foe} with ${life} life left.${r.life > life ? ` A rest brings you back to ${r.life}.` : ` You carry on at ${r.life}.`}`;
+      : `You beat ${foe} with ${life} life left.${r.life === life ? " You carry on with that." : ` You carry on at ${r.life}.`}`;
     buttons = `<button class="btn primary" data-do="toRun">Continue</button>`;
   } else if (duel.coop) {
     text = win ? `You won together, with ${life} life left.` : "Your enemies won this one.";
@@ -984,11 +984,13 @@ function targetGallery(i: Extract<Prompt["input"], { type: "chooseBoardTargets" 
     <div class="buttons">${i.cancellable ? `<button class="btn" data-do="cancelTargets">Cancel</button>` : ""}${multi ? `<button class="btn primary" data-do="targets" ${n < i.minTargets ? "disabled" : ""}>Done (${n})</button>` : ""}</div>`;
 }
 
-// ---- preview + log ----------------------------------------------------------------------------------------------
+// ---- preview (only while pointing at a card or relic) + log (kept for tests, not shown) ----------------------------------------------------------------------------------------------
 function renderPreview() {
   const c = ui.hoverId ? duel.card(ui.hoverId) : null;
   const el = $("#preview");
+  el.classList.toggle("on", !!c);
   if (!c) return;
+  queueMicrotask(placePreview);
   const relic = relicByName(c.identity.name);
   if (relic) {
     el.innerHTML = `<div class="relic-card big ${relic.curse ? "curse" : relic.kind === "plane" ? "plane" : relic.kind === "signature" ? "sig" : ""}"><div class="medal">${esc(relic.glyph)}${relicPic(relic.id)}</div><div><span class="tag">${relic.curse ? "Curse" : relic.kind === "plane" ? "This plane" : relic.kind === "signature" ? "Signature ability" : "Relic"}</span><b>${esc(relic.name)}</b><p>${esc(relic.text)}</p></div></div>`;
@@ -1001,6 +1003,18 @@ function renderPreview() {
   const given = onField ? grantedAbilities(c, field).map((g) => `\n<span class="given">${esc(g.text)} <small>(from ${esc(g.from)})</small></span>`).join("") : "";
   const shield = shields.has(c.id) ? `\n<span class="given on">✚ Protected this turn: the next time it would be destroyed, it's tapped and healed instead.</span>` : "";
   el.innerHTML = `${cardHtml(c, "", 250)}<div class="rules"><b>${esc(c.identity.name)}</b> ${esc(c.manaCost)}<br><small>${esc([...c.supertypes, ...c.types].join(" "))}${c.subtypes.length ? " — " + esc(c.subtypes.join(" ")) : ""}</small>\n${esc(c.text)}${given}${shield}${kw ? "\n" + kw : ""}</div>`;
+}
+
+/** The large picture stands left of the stack and the action box; if that would cover the card you point at, beside it. */
+function placePreview() {
+  const el = $("#preview"), board = $("#board").getBoundingClientRect(), action = document.querySelector(".actionzone")?.getBoundingClientRect();
+  const over = [...document.querySelectorAll<HTMLElement>(`[data-card="${CSS.escape(ui.hoverId ?? "")}"]`)].find((e) => e.matches(":hover") || e.contains(hoverEl)) ?? hoverEl;
+  const h = over?.isConnected ? over.getBoundingClientRect() : null, w = el.offsetWidth, tall = el.offsetHeight, gap = 14;
+  const top = Math.max(48, Math.min(board.top + 10, innerHeight - tall - 8));
+  let left = (action?.left ?? board.right) - w - gap;
+  if (h && h.right > left - gap && h.left < left + w + gap && h.bottom > top - gap && h.top < top + tall + gap) left = h.left - w - gap >= 8 ? h.left - w - gap : h.right + gap;
+  el.style.left = `${Math.max(8, Math.min(left, innerWidth - w - 8))}px`;
+  el.style.top = `${top}px`;
 }
 
 function addLog(entries: LogEntry[]) {
@@ -1416,13 +1430,19 @@ document.addEventListener("pointermove", (ev) => {
   card.style.setProperty("--rx", `${((0.5 - (ev.clientY - r.top) / r.height) * 16).toFixed(1)}deg`);
 }, { passive: true });
 
+let hoverEl: HTMLElement | null = null, hoverOff: number | undefined;
 document.addEventListener("mouseover", (ev) => {
   const cardEl = (ev.target as HTMLElement).closest<HTMLElement>("[data-card]");
-  if (cardEl && cardEl.dataset.card !== ui.hoverId) {
+  clearTimeout(hoverOff);
+  if (!cardEl) { if (ui.hoverId) hoverOff = window.setTimeout(endHover, 90); return; } // the short wait: no flicker between two cards
+  hoverEl = cardEl;
+  if (cardEl.dataset.card !== ui.hoverId) {
     ui.hoverId = cardEl.dataset.card!;
     renderPreview();
   }
 });
+function endHover() { ui.hoverId = null; hoverEl = null; renderPreview(); }
+document.documentElement.addEventListener("mouseleave", endHover);
 
 // Scry: drag a card left or right to reorder (the drop lands before or after the card under the pointer)
 document.addEventListener("dragstart", (ev) => {
