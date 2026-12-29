@@ -1,4 +1,4 @@
-// Real-browser check of a whole run through every plane (Innistrad, Zendikar, Ravnica): the built game through the launcher (what Roguewalker.bat
+// Real-browser check of a whole run through its three planes (RW_VIA=theros,ixalan,phyrexia picks them; default the first of each act): the built game through the launcher (what Roguewalker.bat
 // runs), headless Chrome over the DevTools protocol. Begins a run and clicks through every step the way a player
 // would: encounter intro -> duel -> reward -> event -> crossroads (elite) -> event -> boss -> boss reward -> the
 // run's end. The first duel is played out by the duel bot (same as browser-duel.mjs); the others are started and
@@ -76,6 +76,9 @@ try {
     await sleep(250);
   }
   if (process.env.RW_CHAR) { await click(`[data-do="pick"][data-id="${process.env.RW_CHAR}"]`); await sleep(500); }
+  const via = (process.env.RW_VIA ?? "").split(",").filter(Boolean);
+  if ((await evalJs(`document.querySelectorAll('[data-do="startPlane"]').length`)) !== 2) bad("no choice of the first plane");
+  await click(`[data-do="startPlane"][data-id="${via[0] ?? "innistrad"}"]`);
   await sleep(1200);
   await shot("select");
   console.log(`[${secs()}s] select:`, await text(".hero"));
@@ -165,7 +168,9 @@ try {
       } else if (st.head === "planeSelect") {
         await sleep(900); await shot("where-next");
         console.log("    destinations:", await text(".boss-opts"));
-        await click('[data-run="plane"]'); await sleep(1500); await shot("arrival");
+        if ((await evalJs(`document.querySelectorAll('[data-run="plane"]').length`)) !== 2) bad("not two planes to choose from");
+        const to = via[await runJs("r.planeNo + 1")];
+        await click(to ? `[data-run="plane"][data-id="${to}"]` : '[data-run="plane"]'); await sleep(1500); await shot("arrival");
         console.log("    arrived:", await text(".plane-banner"), "| ambience", await evalJs(`window.__snd?.played?.filter((x) => /ambient/.test(x)).join() ?? "-"`));
       }
       await sleep(500);
@@ -299,7 +304,8 @@ try {
   // three fights are steps of the plane (encounter, crossroads, boss); an event may add one
   const planes = await runJs("r.visited");
   console.log("planes:", planes.join(", "));
-  if (planes.length < 2 || fin.stats.bosses !== planes.length) bad("not every plane was crossed");
+  if (via.length && via.join() !== planes.join()) bad("not the planes that were chosen");
+  if (planes.length !== 3 || fin.stats.bosses !== planes.length) bad("not every plane was crossed");
   if (duels < 3 * planes.length) bad(`only ${duels} duels started`);
   console.log("page errors:", errors.length ? "\n  " + [...new Set(errors)].slice(0, 15).join("\n  ") : "none");
   if (errors.length) bad("page errors");

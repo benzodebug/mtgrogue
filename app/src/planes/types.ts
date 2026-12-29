@@ -112,6 +112,8 @@ export type StepKind = "fight" | "event" | "choice" | "shop" | "boss" | "bossRew
 
 export interface Plane {
   id: string;
+  /** Where in a run it can come: 1 = where runs start, 2, 3 = the last. Every act has planes to choose from. */
+  act: 1 | 2 | 3;
   name: string;
   tagline: string;
   description: string;

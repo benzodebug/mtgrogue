@@ -19,6 +19,24 @@ const AMBIENT = {
     ["gong_01.ogg", -17, [0, 0], "asetrate=33000,aresample=44100,lowpass=f=1100,apad=pad_dur=4,aecho=0.7:0.6:240|510|830:0.45|0.3|0.2,adelay=16000,apad"],
     ["gong_02.ogg", -20, [0, 0], "asetrate=30000,aresample=44100,lowpass=f=900,apad=pad_dur=4,aecho=0.7:0.6:310|620|940:0.45|0.3|0.2,adelay=49000,apad"],
   ] },
+  // a warm coast: long waves of wind that come and go like surf, over a soft sea breeze
+  theros: { level: 11.5, layers: [
+    ["storm_arwen_2022.flac", 0, [30, 37], "highpass=f=350,lowpass=f=2600,dynaudnorm=f=2000:g=31:p=0.2:m=8,tremolo=f=0.11:d=0.75"],
+    ["storm_arwen_2022.flac", -9, [60, 68], "highpass=f=120,lowpass=f=700,dynaudnorm=f=2000:g=31:p=0.2:m=8"],
+  ] },
+  // deep jungle: leaves rustling high up, and water running somewhere close
+  ixalan: { level: 15, layers: [
+    ["storm_arwen_2022.flac", -4, [12, 21], "highpass=f=1400,lowpass=f=6500,dynaudnorm=f=2000:g=31:p=0.2:m=8,tremolo=f=0.17:d=0.5"],
+    ["storm_arwen_2022.flac", -12, [44, 52], "highpass=f=100,lowpass=f=500,dynaudnorm=f=2000:g=31:p=0.2:m=8"],
+    ["water_2.wav", -20, [0, 0], "lowpass=f=2400,aecho=0.7:0.6:180|390:0.35|0.2,adelay=11000,apad"],
+    ["water_5.wav", -21, [0, 0], "lowpass=f=2200,aecho=0.7:0.6:210|430:0.35|0.2,adelay=38000,apad"],
+  ] },
+  // a hollow metal world: a low rumble from below, and struck metal very far off
+  phyrexia: { level: 9, layers: [
+    ["storm_arwen_2022.flac", 0, [100, 91], "highpass=f=55,lowpass=f=330,dynaudnorm=f=2000:g=31:p=0.2:m=8"],
+    ["gong_02.ogg", -16, [0, 0], "asetrate=15000,aresample=44100,lowpass=f=700,apad=pad_dur=6,aecho=0.7:0.6:370|790|990:0.5|0.35|0.25,adelay=9000,apad"],
+    ["gong_01.ogg", -18, [0, 0], "asetrate=13000,aresample=44100,lowpass=f=600,apad=pad_dur=6,aecho=0.7:0.6:290|680|970:0.5|0.35|0.25,adelay=43000,apad"],
+  ] },
 };
 
 for (const [name, a] of Object.entries(AMBIENT)) {

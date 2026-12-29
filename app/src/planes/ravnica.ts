@@ -278,7 +278,7 @@ const BOSSES: Enemy[] = [
 ];
 
 export const RAVNICA: Plane = {
-  id: P,
+  id: P, act: 3, 
   name: "Ravnica",
   tagline: "One city, ten guilds, no edge",
   description: "The whole world is a city. There are streets on top of streets, and towers built on the roofs of older towers. Ten guilds run it between them under an ancient treaty, and each of them has already noticed you.",

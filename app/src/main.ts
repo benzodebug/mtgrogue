@@ -14,11 +14,11 @@ import { Arena } from "./atmosphere.ts";
 import { total, cardInfo, setOf } from "./cards.ts";
 import {
   run, newRun, endRun, healRun, finishFight, duelSetup, fightEnemy, collectionOf, deckOf, setDeck, suggestedDeck, ackDeck,
-  deckSizeOk, settle, DECK_RULES, BASE_LIFE, setRun, planeOf,
+  deckSizeOk, settle, DECK_RULES, BASE_LIFE, setRun, planeOf, nextPlanes,
 } from "./run.ts";
 import { RunScreen, planeImages } from "./runscreen.ts";
 import { tokenFace, tokenName } from "./tokens.ts";
-import { PLANES, type Enemy } from "./planes/index.ts";
+import { PLANES, planesOfAct, planeById, type Enemy } from "./planes/index.ts";
 import { diffEvents, keywordBadges, trackShields, grantedAbilities, type GameEvent } from "./events.ts";
 import { sfx, soundState, setVolume, setMuted, setAmbientOn, playAmbient } from "./sound.ts";
 import { motion, setMotion, type Motion } from "./motion.ts";
@@ -95,14 +95,19 @@ const ui = {
   scryDrag: null as string | null,
   character: null as Character | null,
   picked: "ajani",
+  /** The plane the next run starts on (remembered). */
+  startPlane: planesOfAct(1).find((x) => x.id === localStorage.getItem("rw.startPlane"))?.id ?? planesOfAct(1)[0].id,
   duelsStarted: 0,
   payKey: "", // auto-pay: the cost being paid, and how often Forge has asked for it
   payTries: 0,
+  payTaps: -1, // sources left to tap when it last asked
 };
 
 // ---- character select -------------------------------------------------------------------------------------------
 const MANA_GLYPH: Record<string, string> = { W: "☀", U: "💧", B: "💀", R: "🔥", G: "🌳" };
 
+/** Phyrexian mana: the engine offers to take life for the symbol. */
+const lifeAction = (input: any): { id: string; amount: number } | null => input.actions?.find((a: any) => a.type === "payLife") ?? null;
 const manaIcons = (colors: string) => [...colors].map((c) => `<img class="ms" src="${import.meta.env.BASE_URL}mana/${c}.svg" alt="">`).join("");
 /** A text that takes the room of the longest one in its place, so the character panel has one size for everybody. */
 const sameRoom = (text: string, all: string[]) => `<span class="same"><span>${esc(text)}</span>${[...new Set(all)].map((t) => `<i data-t="${esc(t)}"></i>`).join("")}</span>`;
@@ -119,7 +124,7 @@ function renderSelect() {
   const art = artCrop(ch.portrait.name, ch.portrait.set);
   const relic = ch.starterRelic;
   const lifeNote = (r?: { startLife?: number } | null) => r?.startLife ? `20 + ${r.startLife} from the relic` : "starting life";
-  const packNote = (c: Character) => `Each run you open ${START.own} ${c.pack.name}s, ${START.early} from Magic's first sets and 1 ${PLANES[0].rewards.packs.normal.name}, then build your deck from what you find.`;
+  const packNote = (c: Character) => `Each run you open ${START.own} ${c.pack.name}s, ${START.early} from Magic's first sets and 1 ${planeById(ui.startPlane)!.rewards.packs.normal.name}, then build your deck from what you find.`;
   const signature = startingCards(ch).map(([name, n]) => {
     const url = imageByName(name);
     return `<div class="sig-card" title="${esc(name)}">${url ? `<img src="${esc(url)}" alt="${esc(name)}">` : `<span>${esc(name)}</span>`}<b>${n}×</b></div>`;
@@ -141,7 +146,7 @@ function renderSelect() {
         ${relic ? `<div class="relic-card"><div class="medal">${esc(relic.glyph)}${relicPic(relic.id)}</div><div><span class="tag">Starter relic</span><b>${esc(relic.name)}</b><p>${sameRoom(relic.text, CHARACTERS.map((c) => c.starterRelic?.text ?? ""))}</p></div></div>` : ""}
         <div class="signature"><span class="tag">Signature cards <small>(always yours)</small></span><div class="sig-cards" style="--n:${Math.max(...CHARACTERS.map((c) => startingCards(c).length))}">${signature}</div>
           <p class="hint">${sameRoom(packNote(ch), CHARACTERS.map(packNote))}</p></div>
-        <p class="hint">First stop: ${esc(PLANES[0].name)}, ${esc(PLANES[0].tagline.toLowerCase())}.</p>
+        ${coop ? "" : `<div class="start-planes"><span class="tag">First plane</span>${planesOfAct(1).map((x) => { const a = artCrop(x.art.name, x.art.set); return `<button class="start-plane ${x.id === ui.startPlane ? "on" : ""}" data-do="startPlane" data-id="${x.id}" aria-pressed="${x.id === ui.startPlane}" title="${esc(x.tagline)}">${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b></button>`; }).join("")}</div>`}
         ${coop ? lobbyHtml() : `<div class="sel-buttons">
           ${openRun ? `<button class="btn big" data-do="continueRun">Continue ${esc(CHARACTERS.find((c) => c.id === openRun.charId)?.name ?? "")}'s run</button>` : ""}
           <button class="btn primary big" data-do="begin" ${ch.playable ? "" : "disabled"}>${ready ? "Begin run" : "Begin run (loading the rules engine…)"}</button>
@@ -339,7 +344,12 @@ function autoRespond() {
     const key = p.input.cardId + "|" + p.input.manaCost;
     ui.payTries = ui.payKey === key ? ui.payTries + 1 : 0;
     ui.payKey = key;
-    if (ui.payTries < 3) setTimeout(() => send({ type: "payManaCost", output: { type: "pay", auto: true } }));
+    // nothing more was tapped: a Phyrexian symbol ({W/P}) your lands can't cover is paid with life, if you can afford it
+    const taps = p.input.actions.filter((a: any) => a.type === "activateManaAbility").length, stuck = ui.payTries > 0 && taps === ui.payTaps;
+    ui.payTaps = taps;
+    const life = lifeAction(p.input), mine = duel.view.players.find((x) => x.isHuman)?.life ?? 0;
+    if (stuck && life && mine > life.amount) setTimeout(() => { toast(`Paid ${life.amount} life for ${(p.input as any).cardName}.`); send({ type: "payManaCost", output: { type: "act", actionId: life.id } }); });
+    else if (ui.payTries < 3) setTimeout(() => send({ type: "payManaCost", output: { type: "pay", auto: true } }));
     else if (ui.payTries === 3) toast(`Couldn't pay ${p.input.manaCost} for ${p.input.cardName} automatically: tap lands yourself, or cancel.`);
   }
   if (p.input.type !== "payManaCost") ui.payKey = "";
@@ -610,7 +620,8 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
   const active = duel.view?.activePlayerId === p.id ? " active" : "";
   const tgt = targetState("player", p.id) + " " + targetedByAi(p.id);
   const pool = Object.entries(p.manaPool ?? {}).filter(([, n]) => n).map(([c, n]) => `${n}${c}`).join(" ");
-  const marks = Object.entries(p.counters ?? {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", "); // Meren's experience, poison
+  const marks = Object.entries(p.counters ?? {}).filter(([, n]) => n).filter(([k]) => !/poison/i.test(k)).map(([k, n]) => `${n} ${k}`).join(", "); // Meren's experience
+  const poison = Object.entries(p.counters ?? {}).find(([k]) => /poison/i.test(k))?.[1] ?? 0;
   const gyCards = (duel.zone(p.id, "graveyard")?.cards ?? []).filter(isVisible);
   const gyTop = gyCards[gyCards.length - 1];
   const exCards = (duel.zone(p.id, "exile")?.cards ?? []).filter(isVisible);
@@ -635,6 +646,7 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
   return `<div class="plate ${side}${active} ${mate ? "mate" : ""} ${tgt}" data-player="${esc(p.id)}">
     <div class="avatar">${art ? `<img src="${esc(art)}" alt="">` : `<span>☀</span>`}</div>
     <div class="life ${life <= 5 ? "hurt" : ""}">${lifeHeld.get(p.id) ?? life}</div>
+    ${poison ? `<div class="poison ${poison >= 7 ? "near" : ""}" title="Poison counters: ten of them and the duel is lost">☠ ${poison}/10</div>` : ""}
     <div class="pname">${esc(seat && !p.isHuman ? seat.name : ch ? ch.name : side === "me" ? "You" : p.name)}</div>
     <div class="relics ${relicCards.length > 8 ? "many" : ""}">${relics}</div>
     <div class="piles">${piles}</div>
@@ -872,7 +884,7 @@ function promptBar(): string {
         btn("pass", "Continue", true, "Go to the next step") + btn("toMyTurn", "Skip to my turn", false, "Pass until your turn (stops if the AI casts something)"));
     }
     case "payManaCost":
-      return bar(`Pay ${esc(i.manaCost)} for ${esc(i.cardName)}. Tap lands (green glow) or auto-pay.`, `<button class="btn primary" data-do="autopay">Auto-pay</button>${i.presentation ? "" : ""}<button class="btn" data-do="cancelPay">Cancel</button>`);
+      return bar(`Pay ${esc(i.manaCost)} for ${esc(i.cardName)}. Tap lands (green glow) or auto-pay.`, `<button class="btn primary" data-do="autopay">Auto-pay</button>${lifeAction(i) ? `<button class="btn" data-do="payLife">Pay ${lifeAction(i)!.amount} life</button>` : ""}<button class="btn" data-do="cancelPay">Cancel</button>`);
     case "chooseAttackers":
       return bar(`Choose attackers: click your creatures. ${duel.coop && ui.attackFocus && i.attackTargets.length > 1 ? `They attack <b>${esc(duel.playerName(ui.attackFocus))}</b>; click the other enemy's portrait to switch. ` : ""}${ui.attackers.size ? `${ui.attackers.size} selected.` : ""}`,
         `<button class="btn" data-do="allAttack">All</button><button class="btn primary" data-do="attack">${ui.attackers.size ? `Attack with ${ui.attackers.size}` : "No attack"}</button>`);
@@ -1332,7 +1344,7 @@ function showRun() {
   settle(r);
   playAmbient(planeOf(r).ambient ?? null);
   // near the plane's end: the pictures of the planes that can come next load ahead of time
-  if (!r.result && ["shop", "boss", "bossReward", "next"].includes(r.node.kind)) for (const p of PLANES) if (!r.visited.includes(p.id) && !ui.planesLoaded.has(p.id)) { ui.planesLoaded.add(p.id); void preloadCards(planeImages(p)).catch(() => {}); }
+  if (!r.result && ["shop", "boss", "bossReward", "next"].includes(r.node.kind)) for (const p of nextPlanes(r).map((id) => planeById(id)!)) if (!ui.planesLoaded.has(p.id)) { ui.planesLoaded.add(p.id); void preloadCards(planeImages(p)).catch(() => {}); }
   if (r.result) sfx(r.result === "won" ? "victory" : "defeat");
   runScreen.render();
 }
@@ -1380,6 +1392,7 @@ document.addEventListener("click", (ev) => {
     if (d === "new") return void newDuel();
     if (d === "menu") return void toMenu();
     if (d === "pick") { const ch = CHARACTERS.find((c) => c.id === doEl.dataset.id); if (ch?.playable && !coop?.me.ready) { ui.picked = ch.id; if (coop) coop.choose(ch.id); else renderSelect(); } return; }
+    if (d === "startPlane") { ui.startPlane = doEl.dataset.id!; localStorage.setItem("rw.startPlane", ui.startPlane); sfx("click"); return renderSelect(); }
     if (d === "coopHost") return openCoop("host", Coop.newCode());
     if (d === "coopLeave") { leaveCoop(); return renderSelect(); }
     if (d === "coopReady") { sfx("click"); return coop?.ready(!coop.me.ready); }
@@ -1400,6 +1413,7 @@ document.addEventListener("click", (ev) => {
       }
       case "toMyTurn": ui.passMode = "toMyTurn"; return pass();
       case "autopay": return send({ type: "payManaCost", output: { type: "pay", auto: true } });
+      case "payLife": { const a = lifeAction(i); return a ? send({ type: "payManaCost", output: { type: "act", actionId: a.id } }) : undefined; }
       case "cancelPay": return send({ type: "payManaCost", output: { type: "cancel" } });
       case "allAttack": for (const a of i.attackers) { ui.attackers.add(a.attackerId); if (!ui.attackAt.has(a.attackerId) && ui.attackFocus) ui.attackAt.set(a.attackerId, ui.attackFocus); } return render();
       case "attack": {
@@ -1581,7 +1595,7 @@ playtestOn.addEventListener("change", () => { setPlaytest(playtestOn.checked); }
 function preloadImages() {
   const cards = [
     ...OPPONENT_DECK.cards.map((c) => ({ name: c.name, set: c.setCode })),
-    ...planeImages(run() && !run()!.result ? planeOf(run()!) : PLANES[0]),
+    ...planeImages(run() && !run()!.result ? planeOf(run()!) : planeById(ui.startPlane)!),
     ...PLANES.map((p) => p.art),
     ...CHARACTERS.flatMap((ch) => [{ name: ch.portrait.name, set: ch.portrait.set },
       ...startingCards(ch).map(([name]) => ({ name, set: setOf(name) }))]),
@@ -1638,7 +1652,8 @@ function beginRun(ch: Character) {
   if (!ch.playable) return;
   const old = run();
   if (old && !old.result && !confirm(`Start a new run with ${ch.name}? Your unfinished run with ${CHARACTERS.find((c) => c.id === old.charId)?.name ?? "another character"} ends.`)) return;
-  const r = newRun(ch);
+  const r = newRun(ch, undefined, ui.startPlane);
+  void preloadCards(planeImages(planeOf(r))).catch(() => {});
   ui.character = ch;
   ui.seenCollection = new Set(collectionOf(r).keys());
   // the packs' pictures load while the first one is still sealed

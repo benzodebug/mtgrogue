@@ -15,8 +15,9 @@ import { OWN_CARDS } from "../src/ownpacks.ts";
 
 // The sets the game uses (card progression bands live in src/progression.ts):
 //  Alpha (starting collections) · Arabian Nights to Ice Age (early rewards) · the Innistrad block (the first plane) ·
-//  the Zendikar block (the second) · the first Ravnica block (the third) · Tempest, Urza's Saga, Invasion, Onslaught (general rewards from the second plane on).
-const SETS = ["lea", "arn", "atq", "leg", "drk", "fem", "ice", "isd", "dka", "avr", "zen", "wwk", "roe", "rav", "gpt", "dis", "tmp", "usg", "inv", "ons"];
+//  the Zendikar block (the second) · the first Ravnica block (the third) · Tempest, Urza's Saga, Invasion, Onslaught (general rewards from the second plane on)
+//  · the blocks of Theros, Ixalan and New Phyrexia (the alternative planes of acts 1, 2 and 3).
+const SETS = ["lea", "arn", "atq", "leg", "drk", "fem", "ice", "isd", "dka", "avr", "zen", "wwk", "roe", "rav", "gpt", "dis", "tmp", "usg", "inv", "ons", "ths", "bng", "jou", "xln", "rix", "som", "mbs", "nph"];
 
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HEADERS = { "User-Agent": "card-data-script/1.0", Accept: "application/json" };

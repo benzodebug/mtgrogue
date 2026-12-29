@@ -6,9 +6,13 @@ import { cardInfo, powerOf } from "../src/cards.ts";
 import * as R from "../src/run.ts";
 import { PLANES } from "../src/planes/index.ts";
 
+/** The road: RW_VIA=theros,ixalan names the planes to take where there's a choice (else the first of each act). */
+const VIA = (process.env.RW_VIA ?? "").split(",");
+export const viaStart = () => PLANES.find((p) => p.act === 1 && VIA.includes(p.id))?.id;
+
 /** planes: how many planes the run has already crossed (1 = it just arrived on the second). */
 export function laterRun(ch: Character, seed: number, planes = 1) {
-  const r = R.newRun(ch, seed);
+  const r = R.newRun(ch, seed, viaStart());
   const own = (n: string) => { const c = cardInfo(n)!; return c.colors.every((x) => ch.color.includes(x)); };
   const best = (xs: string[]) => [...xs].sort((a, b) => Number(own(b)) - Number(own(a)) || powerOf(b) - powerOf(a))[0];
   for (let guard = 0; r.planeNo < planes && !r.result && guard < 200 * planes; guard++) {
@@ -24,7 +28,7 @@ export function laterRun(ch: Character, seed: number, planes = 1) {
         for (const x of h.relics) R.buy(r, { relic: x.id });
         for (const c of h.cards) if (own(c.name)) R.buy(r, { card: c.name });
         if (r.queue[0] === h) R.leaveShop(r);
-      } else if (h.kind === "planeSelect") R.choosePlane(r, PLANES.map((p) => p.id).find((id) => h.destinations.includes(id))!);
+      } else if (h.kind === "planeSelect") R.choosePlane(r, h.destinations.find((id) => VIA.includes(id)) ?? h.destinations[0]);
       else R.ackPack(r);
     } else if (r.fight) R.finishFight(r, true, Math.max(8, r.life - 4));
     else if (r.node.kind === "choice" && !r.node.done) R.chooseRoute(r, true);

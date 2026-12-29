@@ -7,7 +7,7 @@
 export {};
 (globalThis as any).localStorage ??= (() => { const m = new Map<string, string>(); return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) }; })();
 
-const { PLANES, enemiesOf, enemyById } = await import("../src/planes/index.ts");
+const { PLANES, PLANES_PER_RUN, planesOfAct, enemiesOf, enemyById } = await import("../src/planes/index.ts");
 const { cardInfo, isPlayable, isBasic, total, powerOf } = await import("../src/cards.ts");
 const { relicById, allRelics } = await import("../src/relics.ts");
 const { RELIC_ART } = await import("../src/relicart.ts");
@@ -31,6 +31,7 @@ const fail = (s: string) => { fails++; console.log("FAIL " + s); };
   }
   console.log(`  ${allRelics().length} relics, curses and signatures with a picture`);
 }
+for (let act = 1; act <= PLANES_PER_RUN; act++) if (planesOfAct(act).length < 2) fail(`act ${act} has no alternative`);
 for (const p of PLANES) {
   const ids = new Set<string>();
   for (const e of enemiesOf(p)) {
@@ -79,7 +80,8 @@ for (const p of PLANES) {
 // ---- 1b. the reward generators on their own: limited pools fall back, never an invalid card -----------------------
 {
   const RW = await import("../src/rewards.ts");
-  for (const [planeNo, p] of PLANES.entries()) {
+  for (const p of PLANES) {
+  const planeNo = p.act - 1;
   const rnd = (() => { let s = 7; return () => ((s = (s * 1103515245 + 12345) >>> 0) / 4294967296); })();
   const decks: [string, Map<string, number>][] = [
     ["mono-white", new Map([["Savannah Lions", 4], ["Plains", 16]])],
@@ -254,7 +256,7 @@ function shopCheck(tag: string, r: any, h: any) {
 let lately: string[] = []; // the last 8 events over all runs: none of them may come again
 for (let i = 0; i < runs; i++) {
   const ch = playable[i % playable.length];
-  const r = R.newRun(ch, 1000 + i);
+  const r = R.newRun(ch, 1000 + i, pick(planesOfAct(1)).id);
   const loseAt = rand() < 0.15 ? Math.floor(rand() * 7) : -1; // some runs lose a fight
   let fightsDone = 0, guard = 0, sawBossReward = false;
   const tag = `run ${i} (${ch.id}, seed ${1000 + i})`;
@@ -320,7 +322,8 @@ for (let i = 0; i < runs; i++) {
         const keep = JSON.stringify([r.collection, r.deck, r.relics, r.curses, r.gold, r.life, r.maxLife]), no = r.planeNo;
         if (h.destinations.some((id: string) => r.visited.includes(id))) fail(`${tag}: offered a plane already visited`);
         if (r.life !== r.maxLife) fail(`${tag}: left the plane at ${r.life}/${r.maxLife} life`);
-        R.choosePlane(r, h.destinations[0]);
+        if (h.destinations.length < 2 || h.destinations.some((id: string) => PLANES.find((p) => p.id === id)!.act !== r.planeNo + 2)) fail(`${tag}: after act ${r.planeNo + 1} it offers ${h.destinations}`);
+        R.choosePlane(r, pick(h.destinations));
         if (JSON.stringify([r.collection, r.deck, r.relics, r.curses, r.gold, r.life, r.maxLife]) !== keep) fail(`${tag}: something was lost between planes`);
         if (r.planeNo !== no + 1 || r.step !== 0 || r.trail.length || !r.fight) fail(`${tag}: the next plane didn't start`);
       }
@@ -360,7 +363,7 @@ for (let i = 0; i < runs; i++) {
   if (guard >= 400) fail(`${tag}: never ended`);
   // persistence: what's saved is the run, exactly
   if (JSON.stringify(JSON.parse(localStorage.getItem("rw.run2") ?? "null")) !== JSON.stringify(r)) fail(`${tag}: saved run differs from the run`);
-  if (r.result === "won") { tally.won++; if (!sawBossReward) fail(`${tag}: won without a boss reward`); if (r.stats.bosses !== PLANES.length || r.visited.length !== PLANES.length) fail(`${tag}: ${r.stats.bosses} bosses beaten`); }
+  if (r.result === "won") { tally.won++; if (!sawBossReward) fail(`${tag}: won without a boss reward`); if (r.stats.bosses !== PLANES_PER_RUN || r.visited.length !== PLANES_PER_RUN) fail(`${tag}: ${r.stats.bosses} bosses beaten`); }
   if (r.result === "lost") tally.lost++;
   if (r.result === "won" && loseAt >= 0 && loseAt < fightsDone) fail(`${tag}: won although a fight was lost`);
 }

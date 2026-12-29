@@ -44,7 +44,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
     let watching: { name: string; id: string; was: any } | null = null;
     const tries = new Map<string, number>();
     const unsupported = new Set<string>();
-    const curseSeen = new Set<string>();
+    const curseSeen = new Set<string>(), arrived = new Set<string>();
     const curseNames = (opp.curses ?? []).map((c) => c.name);
     const boards = () => {
       const on = (o: string) => (last ? zone(last, o, "battlefield") : []), names = (o: string) => on(o).filter(isCreature).map((c: any) => c.identity?.name ?? "?");
@@ -116,6 +116,8 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
           // RW_COSTS=1: what each spell really costs (evidence for cost relics)
           if (process.env.RW_COSTS) note(`cost: ${prompt.sourceCard?.identity?.name ?? visible(v).find((c: any) => c.id === input.cardId)?.identity.name ?? input.cardId} ${cardInfo(prompt.sourceCard?.identity?.name ?? "")?.cost ?? ""} -> ${input.manaCost}`);
           payTries = payKey === key ? payTries + 1 : 0; payKey = key;
+          const life = input.actions?.find((a: any) => a.type === "payLife"); // Phyrexian mana the lands can't cover
+          if (life && payTries > 1 && (v?.players.find((p: any) => p.id === myId)?.life ?? 0) > life.amount + 3) { note("paid life for a cost"); return { type: "payManaCost", output: { type: "act", actionId: life.id } }; }
           if (payTries > 4) return { type: "payManaCost", output: { type: "cancel" } };
           return { type: "payManaCost", output: { type: "pay", auto: !input.canConfirmFromPool } };
         }
@@ -226,6 +228,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
         for (const c of zone(v, myId, "battlefield").concat(zone(v, oppId, "battlefield"))) {
           if (c.visibility === "visible" && c.identity.isToken) { const f = tokenFace(c); tokensSeen.set(`${c.identity.name} ${c.basePower}/${c.baseToughness} ${c.color}${f?.kind === "print" ? ` #${f.num}` : ""}`, f ? `${f.kind} ${f.name} ${f.set}` : "NO PICTURE"); }
           if (c.visibility !== "visible" || !isCreature(c)) continue;
+          if (process.env.RW_EFFECTS && !arrived.has(c.id)) { arrived.add(c.id); note(`${c.controllerId === myId ? "mine" : "theirs"} entered ${c.tapped ? "tapped" : "untapped"}`); }
           const info = cardInfo(c.identity?.name ?? "");
           if (!info || info.power == null || c.power == null) continue;
           const dp = Number(c.power) - Number(info.power), dt = Number(c.toughness) - Number(info.toughness);

@@ -272,7 +272,7 @@ const BOSSES: Enemy[] = [
 ];
 
 export const ZENDIKAR: Plane = {
-  id: P,
+  id: P, act: 2, 
   name: "Zendikar",
   tagline: "A wild world that fights back",
   description: "The ground here won't hold still. Mountains hang in the air, forests move overnight, and stone hedrons as big as houses drift over ruins nobody remembers building. Adventurers come for the treasure. Something underneath is waking up.",

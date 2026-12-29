@@ -383,7 +383,7 @@ const EVENTS: GameEvent[] = [
 ];
 
 export const INNISTRAD: Plane = {
-  id: P,
+  id: P, act: 1, 
   name: "Innistrad",
   tagline: "A plane of gothic horror",
   description: "Moonlit moors, ruined villages and churches whose wards are failing. Vampires hunt the roads, werewolves the woods, and the dead do not stay buried.",

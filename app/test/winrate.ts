@@ -2,7 +2,7 @@
 // (run.ts), life and rewards carried over; several at once. Every run has a fixed seed, so versions can be compared.
 // The bot plays worse than a person: read the result as a floor.
 // Run: node test/winrate.ts [runs=40] [workers=7]     RW_ROUTE=elite takes the elite path; RW_CHAR=<id,id> only these characters;
-//      RW_PLANE=2 starts at the second plane with a simulated first one (later-deck.ts). Takes about 1 GB per worker.
+//      RW_PLANE=2 or 3 starts at that act with the ones before it simulated; RW_VIA=theros,ixalan picks the planes (later-deck.ts). Takes about 1 GB per worker.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -15,11 +15,11 @@ const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + "%" : "-"
 if (process.env.RW_JOB) {
   (globalThis as any).localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
   const { playOne } = await import("./bot.ts"), R = await import("../src/run.ts"), { CHARACTERS } = await import("../src/characters.ts");
-  const { cardInfo, powerOf } = await import("../src/cards.ts"), { startingLifeOf } = await import("../src/relics.ts"), { laterRun } = await import("./later-deck.ts");
+  const { cardInfo, powerOf } = await import("../src/cards.ts"), { startingLifeOf } = await import("../src/relics.ts"), { laterRun, viaStart } = await import("./later-deck.ts");
   const [from, to] = process.env.RW_JOB.split("-").map(Number), chars = CHARACTERS.filter((c) => !process.env.RW_CHAR || process.env.RW_CHAR.split(",").includes(c.id));
   for (let seed = from; seed <= to; seed++) {
-    const ch = chars[seed % chars.length], second = process.env.RW_PLANE === "2";
-    const r: any = second ? laterRun(ch, seed) : R.newRun(ch, seed * 7919), plane = r.planeId;
+    const ch = chars[seed % chars.length], later = Number(process.env.RW_PLANE ?? 1) - 1;
+    const r: any = later ? laterRun(ch, seed, later) : R.newRun(ch, seed * 7919, viaStart()), plane = r.planeId;
     const own = (n: string) => cardInfo(n)!.colors.every((x) => ch.color.includes(x));
     const best = (xs: string[]) => [...xs].sort((a, b) => Number(own(b)) - Number(own(a)) || powerOf(b) - powerOf(a))[0];
     const fights: any[] = [];

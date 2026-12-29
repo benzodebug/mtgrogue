@@ -16,7 +16,7 @@ import { cardInfo, isBasic, majorType, powerOf, setOf, suggestDeck, total, BASIC
 import { startingPacks, type PackWrap } from "./startpacks.ts";
 import { offerCards, poolOf, priceOf, relicPrice, upgradeOf, openPack, curatedOffer, bossOffer, pickRelic, identityOf, fitsIdentity } from "./rewards.ts";
 import type { Relic } from "./relics.ts";
-import { PLANES, START_PLANE, PLANES_PER_RUN, planeById, enemyById } from "./planes/index.ts";
+import { START_PLANE, PLANES_PER_RUN, planesOfAct, planeById, enemyById } from "./planes/index.ts";
 import type { Plane, Enemy, RewardConfig, StepKind, EventCtx, GameEvent } from "./planes/types.ts";
 
 export const BASE_LIFE = 20;
@@ -128,13 +128,14 @@ function load(): Run | null {
     if (steps[r.step] !== r.node.kind && steps.includes(r.node.kind)) { r.step = steps.lastIndexOf(r.node.kind); r.trail.splice(steps.indexOf("shop"), 0, ""); }
     // a run that ended because no other plane was built yet goes on now that there is one
     if (r.result === "won" && r.node.kind === "next") {
-      const left = unvisited(r);
-      if (left.length) { r.result = null; r.queue = [{ kind: "planeSelect", destinations: left.slice(0, 3) }]; }
+      const next = nextPlanes(r);
+      if (next.length) { r.result = null; r.queue = [{ kind: "planeSelect", destinations: next }]; }
     }
     return r;
   } catch { return null; }
 }
-function unvisited(r: Run) { return r.visited.length < PLANES_PER_RUN ? PLANES.filter((x) => !r.visited.includes(x.id)).map((x) => x.id) : []; }
+/** The planes of the next act (none after the last). A run saved before there were acts may have been to one of them already. */
+export function nextPlanes(r: Run) { return r.planeNo + 1 < PLANES_PER_RUN ? planesOfAct(r.planeNo + 2).map((p) => p.id).filter((id) => !r.visited.includes(id)) : []; }
 export function save() { if (current) localStorage.setItem(KEY, JSON.stringify(current)); else localStorage.removeItem(KEY); }
 export const run = () => current;
 export function endRun() { current = null; save(); }
@@ -209,12 +210,12 @@ export const suggestedDeck = (r: Run, ch: Character): CardCounts => suggestDeck(
 /** Starting boosters still to open. */
 export const openingPacks = (r: Run) => r.queue.some((p) => p.kind === "startPack");
 
-export function newRun(ch: Character, seed = (Math.random() * 2 ** 32) >>> 0): Run {
+export function newRun(ch: Character, seed = (Math.random() * 2 ** 32) >>> 0, start = START_PLANE): Run {
   current = {
     v: 2, charId: ch.id, rng: seed, life: BASE_LIFE, maxLife: BASE_LIFE, gold: START_GOLD,
     collection: startingCards(ch).map(([n, k]) => [n, k]), deck: [],
     relics: ch.starterRelic ? [ch.starterRelic.id] : [], curses: [],
-    planeId: START_PLANE, planeNo: 0, visited: [START_PLANE], step: 0, node: { kind: "fight", done: false },
+    planeId: start, planeNo: 0, visited: [start], step: 0, node: { kind: "fight", done: false },
     seen: [], queue: [], fight: null, result: null, story: [], trail: [], stats: { fights: 0, elites: 0, bosses: 0, cards: 0, gold: 0 },
   };
   tell(current, `${ch.name} set out for ${planeOf(current).name}.`);
@@ -287,14 +288,11 @@ function enterStep(r: Run) {
     if (relic) r.queue.push({ kind: "relic", id: relic, tier: "boss", from: boss?.id ?? "" });
     r.node.done = true;
   } else if (kind === "next") {
-    const left = unvisited(r);
-    if (left.length) {
-      const shuffled = left.map((id) => [rnd(), id] as const).sort((a, b) => a[0] - b[0]).map(([, id]) => id);
-      r.queue.push({ kind: "planeSelect", destinations: shuffled.slice(0, 3) });
-    } else {
-      // the last plane built so far: the run is complete
+    const next = nextPlanes(r);
+    if (next.length) r.queue.push({ kind: "planeSelect", destinations: next });
+    else {
       r.result = "won";
-      tell(r, `${planeOf(r).name} is conquered. The road to the next planes isn't open yet.`);
+      tell(r, `${planeOf(r).name} is conquered, and with it the run.`);
     }
     r.node.done = true;
   }

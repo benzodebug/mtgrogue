@@ -8,7 +8,7 @@ import { imageByName, artCrop, relicPic } from "./cardimg.ts";
 import { cardInfo, powerOf, total, majorType, RARITY_NAMES, isBasic } from "./cards.ts";
 import { relicById, relicsIn, type Relic } from "./relics.ts";
 import { CHARACTERS } from "./characters.ts";
-import { planeById, enemyById, type Plane, type Enemy } from "./planes/index.ts";
+import { planeById, enemyById, PLANES_PER_RUN, type Plane, type Enemy } from "./planes/index.ts";
 import type { StepKind, RewardConfig } from "./planes/types.ts";
 import { enemyLife, easeOf, PLAYER,
   run, planeOf, collectionOf, deckOf, fightEnemy, eventOf, eventChoices, chooseEvent, chooseRoute, takeReward, resolvePick,
@@ -294,7 +294,7 @@ export class RunScreen {
       }
       case "planeSelect": {
         const opts = h.destinations.map((id) => { const x = planeById(id)!; const a = artCrop(x.art.name, x.art.set); return `<button class="boss-opt" data-run="plane" data-id="${esc(id)}">${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b><p>${esc(x.description)}</p><small>${esc(x.modifier.text)}</small></button>`; }).join("");
-        return `<div class="panel-card"><span class="tag">${esc(p.name)} is conquered</span><h2>Where next?</h2><p>Your collection, deck, relics and gold come with you. The enemies ahead are stronger, and so are the cards.</p><div class="boss-opts plane-opts">${opts}</div></div>`;
+        return `<div class="panel-card"><span class="tag">${esc(p.name)} is conquered</span><h2>Where next?</h2><p>${r.planeNo + 2 >= PLANES_PER_RUN ? "This is the last plane of your run." : "Choose the second of your three planes."} Your collection, deck, relics and gold come with you.</p><div class="boss-opts plane-opts">${opts}</div></div>`;
       }
     }
   }
@@ -385,8 +385,8 @@ export class RunScreen {
     const best = [...collectionOf(r).keys()].filter((n) => !isBasic(n)).sort((a, b) => powerOf(b) - powerOf(a)).slice(0, 6);
     return `<div class="panel-card result ${won ? "won" : "lost"}">
       <span class="tag">${won ? (r.visited.length > 1 ? `${r.visited.length} planes conquered` : "Plane conquered") : "The run is over"}</span>
-      <h2>${won ? `${esc(r.visited.map((id) => planeById(id)?.name).join(" and "))} ${r.visited.length > 1 ? "are" : "is"} yours` : "Defeated"}</h2>
-      <p>${won ? `You crossed ${r.visited.length > 1 ? "every plane that's open" : "the whole plane"} and beat ${r.visited.length > 1 ? "their bosses" : "its boss"}. The other planes of the multiverse aren't open yet, so the run ends here for now.` : "Your collection is lost with you. The next run starts with your signature cards and five new packs."}</p>
+      <h2>${won ? `${esc(r.visited.map((id) => planeById(id)?.name).join(", ").replace(/, ([^,]*)$/, " and $1"))} ${r.visited.length > 1 ? "are" : "is"} yours` : "Defeated"}</h2>
+      <p>${won ? `Three planes, three bosses, and you're still standing. Every act has another plane to offer, so the next run can take a different road.` : "Your collection is lost with you. The next run starts with your signature cards and five new packs."}</p>
       <div class="facts four"><div><span>Duels won</span><b>${s.fights}</b></div><div><span>Elites</span><b>${s.elites}</b></div><div><span>Cards gained</span><b>${s.cards}</b></div><div><span>Gold earned</span><b>${s.gold}</b></div></div>
       <div class="result-best"><span class="tag">Your strongest cards</span><div class="reward-cards">${best.map((n) => this.cardFace(n, "small")).join("")}</div></div>
       <div class="story"><span class="tag">The story of this run</span><ol>${story}</ol></div>
