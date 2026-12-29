@@ -63,6 +63,8 @@ export class RunScreen {
     this.el.style.setProperty("--accent", p.accent);
     this.el.classList.toggle("opening", openingPacks(r)); // the starting packs get the whole screen
     this.el.classList.toggle("shopping", r.queue[0]?.kind === "shop" && !!r.queue[0].full);
+    // an event takes the whole screen, and so does what comes of it
+    this.el.classList.toggle("eventing", !r.result && r.node.kind === "event" && !r.fight && (r.queue[0] ? r.queue[0].kind === "text" : !r.node.done));
     const art = artCrop(p.art.name, p.art.set);
     this.el.innerHTML = `
       <div class="plane-bg">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
@@ -219,8 +221,12 @@ export class RunScreen {
 
   private pendingHtml(r: Run, p: Plane, h: Pending): string {
     switch (h.kind) {
-      case "text":
+      case "text": {
+        const ev = r.node.kind === "event" ? eventOf(r) : null, art = ev ? artCrop(ev.art.name, ev.art.set) : null;
+        if (ev) return `<div class="event"><div class="ev-art">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
+          <div class="ev-info"><span class="tag">Event · ${esc(ev.category)}</span><h2>${esc(h.title)}</h2><p class="ev-text">${esc(h.text)}</p><div class="sel-buttons one"><button class="btn primary big" data-run="ack">Continue</button></div></div></div>`;
         return `<div class="panel-card"><h2>${esc(h.title)}</h2><p class="ev-text">${esc(h.text)}</p><div class="sel-buttons one"><button class="btn primary big" data-run="ack">Continue</button></div></div>`;
+      }
       case "reward": {
         const boss = h.style === "boss" ? enemyById(h.from) : null;
         const bossArt = boss ? this.enemyArt(boss) : null;

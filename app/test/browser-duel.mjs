@@ -83,7 +83,7 @@ const STEP = `(() => {
       break;
     }
     case "chooseBoolean": did = click('[data-do="bool"][data-v="1"]') && "yes"; break;
-    case "chooseFromSelection": document.querySelector('#modal input[name="sel"]')?.click(); did = click('[data-do="selection"]') && "select"; break;
+    case "chooseFromSelection": if (click('[data-do="pickOption"]')) { did = "option"; break; } document.querySelector('#modal input[name="sel"]')?.click(); did = click('[data-do="selection"]') && "select"; break;
     // scry: send the first card to the bottom, keep the rest
     case "scry": {
       if (!window.__scryShot) { window.__scryShot = 1; return { state: "prompt", type: t, did: "scry-shot", turn: v?.turn, step: v?.step }; }
@@ -92,7 +92,7 @@ const STEP = `(() => {
       did = click('[data-do="scry"]') && "scry " + window.__scryChoice; break;
     }
     case "chooseCards": { const n = p.input.min; [...document.querySelectorAll("#modal [data-pickid]")].slice(0, n).forEach(e => e.click()); did = click('[data-do="cards"]') && "cards"; break; }
-    default: { const b = document.querySelector("#modal .btn.primary, #modal .btn"); if (b) { b.click(); did = "modal " + t; } }
+    default: { const b = document.querySelector("#modal .btn.primary, #modal .btn, .promptbar .btn.primary, .promptbar .btn"); if (b) { b.click(); did = "modal " + t; } }
   }
   return { state: "prompt", type: t, did, turn: v?.turn, step: v?.step };
 })()`;
@@ -299,10 +299,10 @@ try {
     await shot("3a-called-out.png");
     await sleep(2500);
     await shot("3b-over-modal.png");
-    const over = await evalJs(`document.querySelector("#modal")?.innerText.replace(/\\s+/g, " ").trim()`);
-    console.log("game-over window:", over);
+    const over = await evalJs(`document.querySelector(".promptbar .result") && document.querySelector(".promptbar").innerText.replace(/\\s+/g, " ").trim()`);
+    console.log("result in the action box:", over);
     // Continue goes back to the run (what happens there is browser-plane.mjs's job)
-    await evalJs(`document.querySelector('#modal [data-do="toRun"]')?.click()`);
+    await evalJs(`document.querySelector('.promptbar [data-do="toRun"]')?.click()`);
     await sleep(900);
     const back = await evalJs("document.body.dataset.screen");
     console.log("after Continue: screen", back);

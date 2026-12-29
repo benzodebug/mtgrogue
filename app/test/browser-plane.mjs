@@ -244,11 +244,11 @@ try {
         }
         if (!over) { bad("first duel never ended"); break; }
         // the window opens after the last blow's animation
-        for (let i = 0; i < 40 && !(await evalJs(`!!document.querySelector('#modal [data-do="toRun"]')`)); i++) await sleep(250);
-        if (!(await text("#modal"))) bad("no window after the duel");
+        for (let i = 0; i < 40 && !(await evalJs(`!!document.querySelector('.promptbar [data-do="toRun"]')`)); i++) await sleep(250);
+        if (!(await text(".promptbar .result"))) bad("no result after the duel"); await sleep(600); // new buttons ignore clicks for 0.45 s
         await shot("duel-over");
-        console.log(`    game over turn ${over.turn}: winner ${over.winner}; ${over.lives.join(" vs ")} | window: ${await text("#modal")}`);
-        await click('#modal [data-do="toRun"]');
+        console.log(`    game over turn ${over.turn}: winner ${over.winner}; ${over.lives.join(" vs ")} | result: ${await text(".promptbar")}`);
+        await click('.promptbar [data-do="toRun"]');
         await sleep(900);
         const lost = await runJs(`r.result === "lost"`);
         if (lost) {

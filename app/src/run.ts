@@ -8,7 +8,7 @@
 //    an event) goes into `queue`; the run moves to the next step when the queue is empty, no fight is pending and
 //    the node is done.
 //  - Life carries over between duels; above maxLife it drops back after a duel; beating a boss heals to maxLife.
-import { CHARACTERS, type Character } from "./characters.ts";
+import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import type { Decklist } from "./decks.ts";
 import type { Loadout } from "./relics.ts";
 import { relicById } from "./relics.ts";
@@ -212,7 +212,7 @@ export const openingPacks = (r: Run) => r.queue.some((p) => p.kind === "startPac
 export function newRun(ch: Character, seed = (Math.random() * 2 ** 32) >>> 0): Run {
   current = {
     v: 2, charId: ch.id, rng: seed, life: BASE_LIFE, maxLife: BASE_LIFE, gold: START_GOLD,
-    collection: ch.signature.map(([n, k]) => [n, k]), deck: [],
+    collection: startingCards(ch).map(([n, k]) => [n, k]), deck: [],
     relics: ch.starterRelic ? [ch.starterRelic.id] : [], curses: [],
     planeId: START_PLANE, planeNo: 0, visited: [START_PLANE], step: 0, node: { kind: "fight", done: false },
     seen: [], queue: [], fight: null, result: null, story: [], trail: [], stats: { fights: 0, elites: 0, bosses: 0, cards: 0, gold: 0 },

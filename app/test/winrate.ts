@@ -1,7 +1,7 @@
 // Win rate of a whole plane: the test player (bot.ts) plays runs from the start packs to the boss with the game's own rules
 // (run.ts), life and rewards carried over; several at once. Every run has a fixed seed, so versions can be compared.
 // The bot plays worse than a person: read the result as a floor.
-// Run: node test/winrate.ts [runs=40] [workers=7]     RW_ROUTE=elite takes the elite path; RW_CHAR=<id> one character;
+// Run: node test/winrate.ts [runs=40] [workers=7]     RW_ROUTE=elite takes the elite path; RW_CHAR=<id,id> only these characters;
 //      RW_PLANE=2 starts at the second plane with a simulated first one (later-deck.ts). Takes about 1 GB per worker.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -16,11 +16,11 @@ if (process.env.RW_JOB) {
   (globalThis as any).localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
   const { playOne } = await import("./bot.ts"), R = await import("../src/run.ts"), { CHARACTERS } = await import("../src/characters.ts");
   const { cardInfo, powerOf } = await import("../src/cards.ts"), { startingLifeOf } = await import("../src/relics.ts"), { laterRun } = await import("./later-deck.ts");
-  const [from, to] = process.env.RW_JOB.split("-").map(Number), chars = CHARACTERS.filter((c) => !process.env.RW_CHAR || c.id === process.env.RW_CHAR);
+  const [from, to] = process.env.RW_JOB.split("-").map(Number), chars = CHARACTERS.filter((c) => !process.env.RW_CHAR || process.env.RW_CHAR.split(",").includes(c.id));
   for (let seed = from; seed <= to; seed++) {
     const ch = chars[seed % chars.length], second = process.env.RW_PLANE === "2";
     const r: any = second ? laterRun(ch, seed) : R.newRun(ch, seed * 7919), plane = r.planeId;
-    const own = (n: string) => cardInfo(n)!.colors.every((x) => x === ch.color);
+    const own = (n: string) => cardInfo(n)!.colors.every((x) => ch.color.includes(x));
     const best = (xs: string[]) => [...xs].sort((a, b) => Number(own(b)) - Number(own(a)) || powerOf(b) - powerOf(a))[0];
     const fights: any[] = [];
     let end = "";
@@ -50,7 +50,7 @@ if (process.env.RW_JOB) {
         R.setDeck(r, R.suggestedDeck(r, ch));
         const set = R.duelSetup(r, ch), stage = set.enemy.tier === "boss" ? "boss" : r.step === 0 ? "first" : set.enemy.tier === "elite" ? "elite" : "second";
         const res = await playOne({ id: set.enemy.id, name: set.enemy.name, tier: set.enemy.tier, life: startingLifeOf(set.ai), deck: set.theirDeck, curses: set.ai.relics }, set.myDeck, set.me, 120);
-        fights.push({ stage, foe: set.enemy.id, won: res.won, start: startingLifeOf(set.me), left: res.myLife, theirs: res.oppLife, turns: res.turns, theirBoard: res.theirBoard, myBoard: res.myBoard, myLands: res.myLands, myHand: res.myHand, note: res.note?.slice(0, 200) });
+        fights.push({ stage, foe: set.enemy.id, won: res.won, start: startingLifeOf(set.me), left: res.myLife, theirs: res.oppLife, turns: res.turns, theirBoard: res.theirBoard, myBoard: res.myBoard, myLands: res.myLands, myHand: res.myHand, myLibrary: res.myLibrary, note: res.note?.slice(0, 200) });
         if (res.won === null) end = "unfinished";
         else { R.finishFight(r, res.won, res.myLife); if (!res.won) end = "lost"; else if (stage === "boss") end = "cleared"; }
       }
@@ -83,5 +83,5 @@ const table = (title: string, key: (r: any, f: any) => string) => {
 table("fights", (_, f) => f.stage);
 table("enemies", (_, f) => f.stage + ":" + f.foe);
 console.log("characters: " + [...new Set(over.map((r) => r.ch))].sort().map((c) => `${c} ${won.filter((r) => r.ch === c).length}/${over.filter((r) => r.ch === c).length}`).join(", "));
-for (const r of over.filter((x) => x.end === "lost")) { const f = r.fights.at(-1); console.log(`  lost ${r.seed} ${r.ch} to ${f.foe}, turn ${f.turns}, they had ${f.theirs} life: ${f.theirBoard.join(", ")} | mine: ${f.myBoard.join(", ") || "nothing"} (${f.myLands} lands, ${f.myHand} in hand)`); }
+for (const r of over.filter((x) => x.end === "lost")) { const f = r.fights.at(-1); console.log(`  lost ${r.seed} ${r.ch} to ${f.foe}, turn ${f.turns}, they had ${f.theirs} life: ${f.theirBoard.join(", ")} | mine: ${f.myBoard.join(", ") || "nothing"} (${f.myLands} lands, ${f.myHand} in hand, ${f.myLibrary} in library, life ${f.left})`); }
 for (const r of rows.filter((x) => !over.includes(x))) console.log("  not finished:", r.seed, r.ch, r.end, r.fights.at(-1)?.foe, r.fights.at(-1)?.note ?? "");

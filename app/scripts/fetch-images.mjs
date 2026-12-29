@@ -3,15 +3,18 @@
 //   { "Name|SET": "<picture id>", ... }   tokens: "Name|SET|#num"; a "+" at the end: it has a back picture as well.
 // Only what's missing is looked up (--all: everything again). Run after fetch-cards / fetch-tokens: node scripts/fetch-images.mjs
 import fs from "node:fs";
+import { CHARACTERS } from "../src/characters.ts";
 
 const FILE = "src/data/images.json";
 const old = fs.existsSync(FILE) && !process.argv.includes("--all") ? JSON.parse(fs.readFileSync(FILE, "utf8")) : {};
 const read = (f) => { const d = JSON.parse(fs.readFileSync(f, "utf8")); return Array.isArray(d) ? d : d.cards ?? d.tokens ?? Object.values(d); };
 const jobs = [
+  ...CHARACTERS.map(({ portrait: p }) => ({ key: `${p.name}|${p.set}`, ask: { name: p.name, set: p.set.toLowerCase() } })),
   ...read("src/data/cards.json").map((c) => ({ key: `${c.name}|${c.set}`, ask: { name: c.name, set: c.set.toLowerCase() } })),
   ...read("src/data/tokens.json").map((t) => ({ key: `${t.name}|${t.set}|#${t.num}`, ask: { set: t.set.toLowerCase(), collector_number: String(t.num) } })),
 ];
 const out = {}, todo = [];
+jobs.splice(0, jobs.length, ...new Map(jobs.map((j) => [j.key, j])).values());
 for (const j of jobs) if (old[j.key]) out[j.key] = old[j.key]; else todo.push(j);
 console.log(`${jobs.length} pictures, ${todo.length} to look up`);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

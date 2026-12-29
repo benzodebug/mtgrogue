@@ -18,7 +18,12 @@ const REMOVAL = /destroy target (?!artifact|enchantment|land)|exile target (?!ca
 const putBackFirst = (id: string, v: any) => { const c = visible(v).find((x: any) => x.id === id); return /land/i.test((c?.types ?? []).join(" ")) ? 4.5 : cardInfo(c?.identity?.name ?? "")?.cmc ?? 0; };
 const isCreature = (c: any) => (c.types ?? []).some((t: string) => /creature/i.test(t));
 
-export interface Result { won: boolean | null; turns: number; myLife: number; oppLife: number; unsupported: string[]; curseTriggers: number; attacks: number; /** Creatures on both sides and the bot's lands and hand when the duel ended. */ theirBoard: string[]; myBoard: string[]; myLands: number; myHand: number; note?: string }
+const textOf = (c: any) => c.text || cardInfo(c.identity?.name ?? "")?.text || "";
+const flies = (c: any) => /\bflying\b/i.test([...(c.keywords ?? [])].join(" ") + " " + textOf(c).split("\n").filter((l: string) => /^[\w ,]*flying/i.test(l)).join(" "));
+/** Nothing of theirs that is untapped can block it. */
+const slipsBy = (c: any, blockers: any[]) => !blockers.length || /can't be blocked(?! (by|except))/i.test(textOf(c)) || (flies(c) && !blockers.some((b) => flies(b) || /reach/i.test(textOf(b))));
+
+export interface Result { won: boolean | null; turns: number; myLife: number; oppLife: number; unsupported: string[]; curseTriggers: number; attacks: number; /** Creatures on both sides and the bot's lands and hand when the duel ended. */ theirBoard: string[]; myBoard: string[]; myLands: number; myHand: number; myLibrary: number; note?: string }
 
 export const tokensSeen = new Map<string, string>(), tokensAtStart = new Set<string>();
 export const evidence = new Map<string, number>();
@@ -43,7 +48,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
     const curseNames = (opp.curses ?? []).map((c) => c.name);
     const boards = () => {
       const on = (o: string) => (last ? zone(last, o, "battlefield") : []), names = (o: string) => on(o).filter(isCreature).map((c: any) => c.identity?.name ?? "?");
-      return { theirBoard: names(oppId), myBoard: names(myId), myLands: on(myId).filter((c: any) => /land/i.test((c.types ?? []).join(" "))).length, myHand: last ? zone(last, myId, "hand").length : 0 };
+      return { theirBoard: names(oppId), myBoard: names(myId), myLands: on(myId).filter((c: any) => /land/i.test((c.types ?? []).join(" "))).length, myHand: last ? zone(last, myId, "hand").length : 0, myLibrary: last ? last.zones.find((z: any) => z.ownerId === myId && z.zone === "library")?.count ?? 0 : 0 };
     };
     const finish = (r: Partial<Result>) => {
       if (done) return;
@@ -55,6 +60,9 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
 
     function decide(prompt: any): any {
       const input = prompt.input, v = last;
+      // an empty library loses the game: with few cards left it stops drawing, milling and dredging by choice, and hurries
+      const library = v ? v.zones.find((z: any) => z.ownerId === myId && z.zone === "library")?.count ?? 99 : 99;
+      const DRAWS = /draws? (a|two|three|x|that many|cards)|\bmill|dredge|(reveal|look at) the top|into your graveyard/i;
       if (v && v.turn !== refusedTurn) { refusedTurn = v.turn; refused = 0; }
       switch (input.type) {
         case "mulligan": {
@@ -72,17 +80,34 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
           // a removal spell without an enemy creature would have to hit the bot's own; a pump needs a creature to pump
           const sensible = (a: any) => {
             const c = info(a), t = c?.text ?? "";
+            if (library <= 7 && DRAWS.test(t)) return false;
+            if (/draw cards equal to/i.test(t) && library - Math.max(0, ...myCreatures.map((x: any) => Number(x.power ?? 0))) - 3 < 5) return false; // Prime Speaker Zegana: never the whole library
+            if (/additional cost.*sacrifice a creature/i.test(t) && !(myCreatures.length > 1 && myCreatures.some((x: any) => size(x) <= 3))) return false;
             if (!c || /creature/i.test(c.type)) return true;
             if (isCounter(a)) return false;
+            if (/exile target creature you control/i.test(t)) return myCreatures.some(hasArrival);
+            if (/gain control of target creature/i.test(t)) return theirCreatures.length > 0 && v.step === "main1";
             if (/destroy all creatures/i.test(t)) return theirCreatures.length >= myCreatures.length + 2;
             if (/target creature gets \+|enchanted creature gets \+|creatures you control (get|gain)/i.test(t)) return myCreatures.length > (/creatures you control/i.test(t) ? 1 : 0) && v.step === "main1";
             if (REMOVAL.test(t) && !/any target|target player|target opponent/i.test(t)) return theirCreatures.length > 0;
             return true;
           };
+          const hasArrival = (c: any) => !c.identity?.isToken && /when .{0,40}enters/i.test(cardInfo(c.identity?.name ?? "")?.text ?? "");
+          // ninjutsu once blockers are declared; equip before attacking, each weapon that nobody carries
+          const abilities = input.actions.filter((a: any) => a.type === "activateAbility" && !a.isManaAbility && (tries.get(`${v?.turn}|${a.cardId}`) ?? 0) < 1);
+          if (process.env.RW_TRACE && abilities.length) console.log("ABILITIES", v?.turn, v?.step, JSON.stringify(abilities).slice(0, 700));
+          const says = (a: any) => `${a.label ?? ""} ${a.description ?? ""} ${a.text ?? ""}`;
+          const ninja = v && v.activePlayerId === myId && /block/i.test(v.step) ? abilities.find((a: any) => /ninjutsu/i.test(says(a))) : null;
+          const elder = v && v.activePlayerId !== myId && /block/i.test(v.step) ? abilities.find((a: any) => /sacrifice .*: search your library for a basic land/i.test(says(a))) : null;
+          const equip = v?.step === "main1" && myCreatures.length ? abilities.find((a: any) => /equip/i.test(says(a)) && !visible(v).find((c: any) => c.id === a.cardId)?.attachedTo) : null;
+          const lands = zone(v, myId, "battlefield").filter((c: any) => /land/i.test((c.types ?? []).join(" ")) && !c.tapped).length;
+          const ninjas = zone(v, myId, "hand").filter((c: any) => Number(textOf(c).match(/ninjutsu ((?:\{\w+\})+)/i)?.[1].match(/\{(\w+)\}/g)?.reduce((n: number, m: string) => n + (Number(m.slice(1, -1)) || 1), 0) ?? 99) <= lands);
+          const holdForNinja = v?.step === "main1" && ninjas.length > 0 && myCreatures.some((c: any) => !c.tapped && !c.summoningSick && !/ninjutsu/i.test(textOf(c)) && slipsBy(c, theirCreatures.filter((x: any) => !x.tapped)));
+          if (process.env.RW_TRACE && mainOfMine) console.log("MAIN", v.turn, v.step, "lands", lands, "hand", zone(v, myId, "hand").map((c: any) => c.identity?.name).join(", "), "| can cast", casts.map((a: any) => info(a)?.name).join(", "), holdForNinja ? "| waits for ninjutsu" : "");
           const land = casts.find((a: any) => /land/i.test(info(a)?.type ?? "") || /\b(plains|island|swamp|mountain|forest)\b/i.test(String(a.label || "")));
           const spells = casts.filter(sensible).sort((a: any, b: any) => (info(b)?.cmc ?? 0) - (info(a)?.cmc ?? 0));
           const act = process.env.RW_ACTIVATE ? input.actions.find((a: any) => a.type === "activateAbility" && !a.isManaAbility && (tries.get(`${v?.turn}|${a.cardId}`) ?? 0) < 1) : null;
-          const pick = mainOfMine ? land ?? spells[0] ?? act : top && top.controllerId !== myId ? casts.find(isCounter) : null;
+          const pick = mainOfMine ? land ?? (holdForNinja ? null : spells[0] ?? equip ?? act) : ninja ? ninja : elder ? elder : top && top.controllerId !== myId ? casts.find(isCounter) : null;
           if (pick) { const k = `${v?.turn}|${pick.cardId}`; tries.set(k, (tries.get(k) ?? 0) + 1); }
           return pick ? { type: "chooseAction", output: { type: "act", actionId: pick.id } } : { type: "chooseAction", output: { type: "pass", exhaustStack: false } };
         }
@@ -108,13 +133,15 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
           const assignments = input.attackers.filter((a: any) => {
             const c = card(a.attackerId);
             if (!c || !target || !a.validTargetIds.includes(target.id)) return false;
-            return !theirs.some((b: any) => Number(b.toughness) > Number(c.power) && Number(b.power) >= Number(c.toughness));
+            return slipsBy(c, theirs) || !theirs.some((b: any) => Number(b.toughness) > Number(c.power) && Number(b.power) >= Number(c.toughness));
           }).map((a: any) => ({ attackerId: a.attackerId, targetId: target.id }));
           // everything when it's lethal even if every untapped creature of theirs stops one of the biggest
           const able = input.attackers.filter((a: any) => target && a.validTargetIds.includes(target.id));
           const power = able.map((a: any) => Number(card(a.attackerId)?.power ?? 0)).sort((x: number, y: number) => y - x);
           const through = power.slice(theirs.length).reduce((n: number, x: number) => n + x, 0);
-          if (able.length && through >= (v.players.find((p: any) => p.id === oppId)?.life ?? 99)) return { type: "chooseAttackers", output: { type: "declareAttackers", assignments: able.map((a: any) => ({ attackerId: a.attackerId, targetId: target.id })) } };
+          // or when it has the wider board by far (or no time left) and enough gets past the blockers
+          const wide = able.length >= 2 * theirs.length + 2 && through >= 4, late = library <= 6 && through > 0;
+          if (able.length && (wide || late || through >= (v.players.find((p: any) => p.id === oppId)?.life ?? 99))) return { type: "chooseAttackers", output: { type: "declareAttackers", assignments: able.map((a: any) => ({ attackerId: a.attackerId, targetId: target.id })) } };
           return { type: "chooseAttackers", output: { type: "declareAttackers", assignments } };
         }
         case "chooseBlockers": {
@@ -136,7 +163,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
         case "chooseBoardTargets": {
           // pump spells and friendly auras on its own things, everything else at the opponent's
           const txt = `${prompt.sourceCard?.text ?? ""} ${prompt.sourceAbilityText ?? ""} ${input.presentation?.title ?? ""}`;
-          const friendly = /gets \+|\+\d+\/\+\d+|gains? |untap|enchant land|prevent|regenerate|return target creature card/i.test(txt) && !/-\d+\/-\d+|destroy|damage to any|deals? \d+ damage/i.test(txt);
+          const friendly = /gets \+|\+\d+\/\+\d+|gains? |untap|enchant land|prevent|regenerate|return target creature card|creature you control|equip/i.test(txt) && !/gain control|-\d+\/-\d+|destroy|damage to any|deals? \d+ damage/i.test(txt);
           const owner = friendly ? myId : oppId;
           const side = input.candidates.filter((t: any) => t.id === owner || visible(v).find((c: any) => c.id === t.id)?.controllerId === owner);
           const dmg = Number(txt.match(/deals? (\d+) damage/i)?.[1] ?? 0);
@@ -144,13 +171,21 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
           const killable = (t: any) => { const c = seen(t); return !!c && isCreature(c) && dmg > 0 && Number(c.toughness) - Number(c.damage ?? 0) <= dmg; };
           const worth = (t: any) => { const c = seen(t); return !c ? (dmg && !side.some(killable) ? 50 : -1) : size(c) + (killable(t) ? 20 : 0); };
           const pool = [...(side.length ? side : input.candidates)].sort((a: any, b: any) => worth(b) - worth(a));
+          if (/sacrifice|return|exile/i.test(input.intent ?? "") && input.candidates.every((t: any) => seen(t)?.controllerId === myId)) pool.sort((a: any, b: any) => /sacrifice|return/i.test(input.intent) ? size(seen(a)) - size(seen(b)) : Number(/when .{0,40}enters/i.test(textOf(seen(b)))) - Number(/when .{0,40}enters/i.test(textOf(seen(a)))));
           const chosen = pool.slice(0, Math.max(1, input.minTargets));
           if (!chosen.length && input.cancellable) return { type: "chooseBoardTargets", output: { type: "cancel" } };
           return { type: "chooseBoardTargets", output: { type: "boardTargets", chosen } };
         }
-        case "chooseBoolean": return { type: "chooseBoolean", output: { type: "decision", value: true } };
-        case "chooseFromSelection": return { type: "chooseFromSelection", output: { type: "selectionDecision", chosenIndices: Array.from({ length: Math.max(1, input.minTotal) }, (_, i) => i) } };
-        case "chooseCards": return { type: "chooseCards", output: { type: "chooseCardsDecision", chosenCardIds: input.cards.slice(0, Math.max(1, input.min)).map((c: any) => c.id) } };
+        case "chooseBoolean": if (library <= 14 && DRAWS.test(JSON.stringify(input.presentation ?? {})) || /dredge/i.test(JSON.stringify(input.presentation ?? {}))) return { type: "chooseBoolean", output: { type: "decision", value: false } };
+          return { type: "chooseBoolean", output: { type: "decision", value: true } };
+        case "chooseFromSelection": {
+          // a charm: a creature first, then removal, then cards
+          const rank = (o: any) => ["^create", "^(destroy|exile) target|damage", "draw"].findIndex((r) => new RegExp(r, "i").test(o.label ?? ""));
+          const best = (input.options ?? []).map((o: any, i: number) => ({ i, r: rank(o) })).filter((x: any) => x.r >= 0).sort((a: any, b: any) => a.r - b.r)[0];
+          if (best && input.maxTotal === 1) return { type: "chooseFromSelection", output: { type: "selectionDecision", chosenIndices: [best.i] } };
+          return { type: "chooseFromSelection", output: { type: "selectionDecision", chosenIndices: Array.from({ length: Math.max(1, input.minTotal) }, (_, i) => i) } };
+        }
+        case "chooseCards": return { type: "chooseCards", output: { type: "chooseCardsDecision", chosenCardIds: (/token to copy/i.test(input.presentation?.description ?? "") ? [...input.cards].sort((a: any, b: any) => size(b) - size(a)) : input.cards).slice(0, Math.max(1, input.min)).map((c: any) => c.id) } };
         case "chooseNumber": return { type: "chooseNumber", output: { type: "numberDecision", chosenNumber: input.max ?? input.min } };
         case "chooseColor": return { type: "chooseColor", output: { type: "colorDecision", chosenColors: { [input.validColors[0]]: input.amount } } };
         case "chooseDamageAssignmentOrder": return { type: "chooseDamageAssignmentOrder", output: { type: "damageAssignmentOrderDecision", orderedBlockerIds: input.blockerIds } };
@@ -206,6 +241,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
         if (prompt.input.type === "gameOver") return finish({ won: last?.winnerId ? last.winnerId === myId : null });
         if (prompt.input.type === "revealCards" && /removed/i.test(prompt.input.presentation?.title ?? "")) unsupported.add(prompt.input.presentation.title);
         const action = decide(prompt);
+        if (process.env.RW_TRACE && !["chooseAction", "payManaCost", "chooseAttackers", "chooseBlockers"].includes(prompt.input.type)) console.log("PROMPT", last?.turn, last?.step, prompt.sourceCard?.identity?.name ?? "-", "|", prompt.sourceAbilityText ?? "", "|", JSON.stringify(prompt.input).slice(0, 600), "->", JSON.stringify(action?.output).slice(0, 200));
         answered = action;
         if (!action) return finish({ note: "unhandled prompt " + prompt.input.type });
         try { engine.respond(prompt.promptId, action); } catch (e) { finish({ note: "respond failed " + e }); }

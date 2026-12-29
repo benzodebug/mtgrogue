@@ -55,7 +55,8 @@ export const RELICS: Record<string, Relic> = {
     id: "seers_lens",
     name: "Seer's Lens",
     rarity: "S",
-    text: "After mulligans, scry 2 before your first turn.",
+    text: "You start each duel with 5 extra life. After mulligans, scry 2 before your first turn.",
+    startLife: 5,
     setup: ["DB$ Scry | ScryNum$ 2 | Defined$ You"],
     glyph: "◎",
   },
@@ -92,6 +93,104 @@ export const RELICS: Record<string, Relic> = {
       "S:Mode$ ReduceCost | ValidCard$ Creature.cmcGE5 | Type$ Spell | Activator$ You | Amount$ 1 | EffectZone$ Command | Description$ Creature spells you cast with mana value 5 or more cost {1} less.",
     ],
     glyph: "♣",
+  },
+  // The two-colour characters' starters: each helps its character's one mechanic (PLAN.md 7c).
+  borrowed_hourglass: {
+    id: "borrowed_hourglass", name: "Borrowed Hourglass", rarity: "S",
+    text: "The first time each turn a nontoken creature enters under your control without being cast, your opponent loses 2 life and you gain 2 life.",
+    script: [
+      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.!token+!wasCast+YouCtrl | TriggerZones$ Command | ActivationLimit$ 1 | Execute$ TrigDrain | TriggerDescription$ The first time each turn a nontoken creature enters under your control without being cast, your opponent loses 2 life and you gain 2 life.",
+      "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 2 | SubAbility$ DBGain",
+      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2",
+    ],
+    glyph: "⧗",
+  },
+  paper_lantern: {
+    id: "paper_lantern", name: "Paper Lantern", rarity: "S",
+    text: "You start each duel with 5 extra life. Whenever one or more creatures you control deal combat damage to your opponent, they lose 1 life, you gain 1 life and scry 1.",
+    startLife: 5,
+    script: [
+      "T:Mode$ DamageDoneOnce | CombatDamage$ True | ValidSource$ Creature.YouCtrl | ValidTarget$ Opponent | TriggerZones$ Command | Execute$ TrigDrain | TriggerDescription$ Whenever one or more creatures you control deal combat damage to your opponent, they lose 1 life, you gain 1 life and scry 1.",
+      "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1 | SubAbility$ DBGain",
+      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1 | SubAbility$ DBScry",
+      "SVar:DBScry:DB$ Scry | Defined$ You | ScryNum$ 1",
+    ],
+    glyph: "✧",
+  },
+  ringmasters_whip: {
+    id: "ringmasters_whip", name: "Ringmaster's Whip", rarity: "S",
+    text: "The first time each turn a creature you control dies, your opponent loses 2 life and you gain 2 life.",
+    script: [
+      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | ActivationLimit$ 1 | Execute$ TrigDrain | TriggerDescription$ The first time each turn a creature you control dies, your opponent loses 2 life and you gain 2 life.",
+      "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 2 | SubAbility$ DBGain",
+      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2",
+    ],
+    glyph: "➰",
+  },
+  moon_worn_collar: {
+    id: "moon_worn_collar", name: "Moon-Worn Collar", rarity: "S",
+    text: "You start each duel with 5 extra life. Wolves and Werewolves you control get +1/+0.",
+    startLife: 5,
+    script: [
+      "S:Mode$ Continuous | Affected$ Creature.Wolf+YouCtrl,Creature.Werewolf+YouCtrl | AddPower$ 1 | EffectZone$ Command | Description$ Wolves and Werewolves you control get +1/+0.",
+    ],
+    glyph: "☾",
+  },
+  conclave_seedpod: {
+    id: "conclave_seedpod", name: "Conclave Seedpod", rarity: "S",
+    text: "You start each duel with a 1/1 Saproling.",
+    setup: ["DB$ Token | TokenAmount$ 1 | TokenScript$ g_1_1_saproling | TokenOwner$ You"],
+    glyph: "❦",
+  },
+  cracked_chalice: {
+    id: "cracked_chalice", name: "Cracked Chalice", rarity: "S",
+    text: "The first time you gain life each turn, your opponent loses 1 life.",
+    script: [
+      "T:Mode$ LifeGained | ValidPlayer$ You | TriggerZones$ Command | ActivationLimit$ 1 | Execute$ TrigDrain | TriggerDescription$ The first time you gain life each turn, your opponent loses 1 life.",
+      "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1",
+    ],
+    glyph: "♆",
+  },
+  overcharged_coil: {
+    id: "overcharged_coil", name: "Overcharged Coil", rarity: "S",
+    text: "Whenever you draw your second card each turn, your opponent loses 2 life.",
+    script: [
+      "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | Number$ 2 | TriggerZones$ Command | Execute$ TrigDrain | TriggerDescription$ Whenever you draw your second card each turn, your opponent loses 2 life.",
+      "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 2",
+    ],
+    glyph: "ϟ",
+  },
+  boneyard_lantern: {
+    id: "boneyard_lantern", name: "Boneyard Lantern", rarity: "S",
+    text: "You start each duel with 5 extra life. Whenever a creature you control dies, your opponent loses 1 life and you gain 2 life.",
+    script: [
+      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ TrigDrain | TriggerDescription$ Whenever a creature you control dies, your opponent loses 1 life and you gain 2 life.",
+      "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1 | SubAbility$ DBGain",
+      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2",
+    ],
+    startLife: 5,
+    glyph: "☥",
+  },
+  masons_chisel: {
+    id: "masons_chisel", name: "Mason's Chisel", rarity: "S",
+    text: "You start each duel with 5 extra life and an Equipment of mana value 2 or less from your library on the battlefield. Your equip abilities cost {1} less. Equipped creatures you control get +2/+2.",
+    script: [
+      "S:Mode$ ReduceCost | ValidCard$ Card | ValidSpell$ Activated.Equip | Activator$ You | Amount$ 1 | EffectZone$ Command | Description$ Your equip abilities cost {1} less.",
+      "S:Mode$ Continuous | Affected$ Creature.equipped+YouCtrl | AddPower$ 2 | AddToughness$ 2 | EffectZone$ Command | Description$ Equipped creatures you control get +2/+2.",
+    ],
+    startLife: 5,
+    setup: ["DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Equipment.cmcLE2 | ChangeNum$ 1"],
+    glyph: "⚒",
+  },
+  tidepool_vial: {
+    id: "tidepool_vial", name: "Tidepool Vial", rarity: "S",
+    text: "The first creature that enters under your control each turn gets a +1/+1 counter, and you gain 2 life.",
+    script: [
+      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | ActivationLimit$ 1 | Execute$ TrigGrow | TriggerDescription$ The first creature that enters under your control each turn gets a +1/+1 counter, and you gain 2 life.",
+      "SVar:TrigGrow:DB$ PutCounter | Defined$ TriggeredCard | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBGain",
+      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2",
+    ],
+    glyph: "⚗",
   },
   // Not a starter any more (too strong for one); kept for the shop as a rare.
   surveyors_stake: {

@@ -106,13 +106,13 @@ const inc = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1)
 let rr = 12345;
 const rand = () => ((rr = (rr * 1103515245 + 12345) >>> 0) / 4294967296);
 const pick = <T,>(xs: T[]) => xs[Math.floor(rand() * xs.length)];
-const playable = CHARACTERS.filter((c) => c.playable && c.deck);
+const playable = CHARACTERS.filter((c) => c.playable);
 
 // how well offers fit the deck: share of offered cards in the deck's colours, offers with at least one such card
 const fit = { cards: 0, onColour: 0, offers: 0, offersWithOne: 0 };
 function offerStats(r: any, offer: string[]) {
   const ch = CHARACTERS.find((c) => c.id === r.charId)!;
-  const isOn = (n: string) => { const c = cardInfo(n); return !!c && c.colors.length > 0 && c.colors.every((x: string) => x === ch.color); };
+  const isOn = (n: string) => { const c = cardInfo(n); return !!c && c.colors.length > 0 && c.colors.every((x: string) => ch.color.includes(x)); };
   if (!offer.length) return;
   fit.offers++; fit.cards += offer.length;
   const k = offer.filter(isOn).length;
@@ -171,12 +171,15 @@ function checkFightRewards(tag: string, r: any, cfg: any, tier: string, added: a
 
 const { ERA_SETS, START } = await import("../src/startpacks.ts");
 for (const s of ERA_SETS) if (cardInfo(s.art)?.set !== s.set) fail(`wrapper art ${s.art} isn't a ${s.set} card`);
+/** One-colour characters: only their colour. Two colours: either, both, or colourless (equipment). */
+const ownColour = (c: any, ch: any) => (ch.color.length === 1 ? c.colors.join() === ch.color : c.colors.every((x: string) => ch.color.includes(x)));
 for (const ch of CHARACTERS) {
+  for (const [n] of ch.lands) if (!cardInfo(n) || !/Land/.test(cardInfo(n)!.type)) fail(`${ch.id}: ${n} isn't a land we know`);
   const rar: Record<string, number> = {};
   for (const n of [...ch.signature.map(([x]) => x), ...ch.pack.cards]) {
     const c = cardInfo(n);
     if (!c || !isPlayable(n)) { fail(`${ch.id}: own card ${n} unknown or unsupported`); continue; }
-    if (c.colors.join() !== ch.color || /Planeswalker|Land/.test(c.type)) fail(`${ch.id}: own card ${n} is ${c.colors.join("")} ${c.type}`);
+    if (!ownColour(c, ch) || /Planeswalker|Land/.test(c.type)) fail(`${ch.id}: own card ${n} is ${c.colors.join("")} ${c.type}`);
   }
   for (const n of ch.pack.cards) { const c = cardInfo(n)!; const k = c.rarity + (/Creature/.test(c.type) ? " creature" : " other"); rar[k] = (rar[k] ?? 0) + 1; if (c.rarity === "M") fail(`${ch.id}: ${n} is mythic, no slot offers it`); }
   if ((rar["C creature"] ?? 0) < 7 || (rar["C other"] ?? 0) < 2 || (rar["U creature"] ?? 0) < 3) fail(`${ch.id}: too few cards for the booster's slots`);
@@ -190,23 +193,23 @@ function startCheck(tag: string, r: any, ch: any) {
   if (packs.map((p: any) => p.cards.length).join() !== [...Array(START.own).fill(8), ...Array(START.early).fill(10), 5].join()) fail(`${tag}: starting packs ${packs.map((p: any) => p.cards.length)}`);
   if (r.queue.at(-1)?.kind !== "deck") fail(`${tag}: no deck step after the packs`);
   if (total(deck) !== R.DECK_RULES.minDeck) fail(`${tag}: suggested deck has ${total(deck)} cards`);
-  const size = START.own * 8 + START.early * 10 + 5 + ch.signature.reduce((a: number, [, k]: any) => a + k, 0);
+  const size = START.own * 8 + START.early * 10 + 5 + [...ch.signature, ...ch.lands].reduce((a: number, [, k]: any) => a + k, 0);
   if (total(col) !== size) fail(`${tag}: ${total(col)} cards at the start`);
-  for (const [n, k] of ch.signature) if ((deck.get(n) ?? 0) < k) fail(`${tag}: signature card ${n} not in the deck`);
+  for (const [n, k] of [...ch.signature, ...ch.lands]) if ((deck.get(n) ?? 0) < k) fail(`${tag}: signature card ${n} not in the deck`);
   for (const p of packs) {
     if (new Set(p.cards).size !== p.cards.length) fail(`${tag}: ${p.wrap.name} repeats a card`);
     for (const n of p.cards) if (!cardInfo(n) || !isPlayable(n) || isBasic(n)) fail(`${tag}: bad pack card ${n}`);
   }
-  for (const p of packs.slice(0, START.own)) for (const n of p.cards) if (cardInfo(n)!.colors.join() !== ch.color) fail(`${tag}: ${n} in ${p.wrap.name}`);
+  for (const p of packs.slice(0, START.own)) for (const n of p.cards) if (!ownColour(cardInfo(n)!, ch)) fail(`${tag}: ${n} in ${p.wrap.name}`);
   // the plane's booster: like a won fight's, commons and uncommons that fit the character
-  for (const n of packs.at(-1)?.cards ?? []) if (!["C", "U"].includes(cardInfo(n)!.rarity) || cardInfo(n)!.colors.some((x: string) => x !== ch.color) || !R.planeOf(r).cardSets.includes(cardInfo(n)!.set)) fail(`${tag}: ${n} in the plane's booster`);
+  for (const n of packs.at(-1)?.cards ?? []) if (!["C", "U"].includes(cardInfo(n)!.rarity) || cardInfo(n)!.colors.some((x: string) => !ch.color.includes(x)) || !R.planeOf(r).cardSets.includes(cardInfo(n)!.set)) fail(`${tag}: ${n} in the plane's booster`);
   for (const [n, k] of col) if (k > 4) fail(`${tag}: ${k}x ${n}`);
-  for (const n of deck.keys()) if (cardInfo(n)?.colors.some((x: string) => x !== ch.color)) fail(`${tag}: ${n} off-colour in the suggested deck`);
+  for (const n of deck.keys()) if (cardInfo(n)?.colors.some((x: string) => !ch.color.includes(x))) fail(`${tag}: ${n} off-colour in the suggested deck`);
   seenPools.add(JSON.stringify(r.collection));
   const s = sstat.get(ch.id) ?? { runs: 0, own: 0, creatures: 0, cheap: 0, power: 0, deckCreatures: 0 };
   sstat.set(ch.id, s); s.runs++;
   let dc = 0;
-  for (const [n, k] of col) { const c = cardInfo(n)!; if (c.colors.join() === ch.color) { s.own += k; if (/Creature/.test(c.type)) { s.creatures += k; if (c.cmc <= 3) s.cheap += k; } } }
+  for (const [n, k] of col) { const c = cardInfo(n)!; if (c.colors.length && ownColour(c, ch)) { s.own += k; if (/Creature/.test(c.type)) { s.creatures += k; if (c.cmc <= 3) s.cheap += k; } } }
   for (const [n, k] of deck) if (!isBasic(n)) { s.power += k * powerOf(n); if (/Creature/.test(cardInfo(n)!.type)) dc += k; }
   s.deckCreatures += dc;
   if (dc < 8) fail(`${tag}: only ${dc} creatures in the suggested deck`);
@@ -222,7 +225,7 @@ function shopCheck(tag: string, r: any, h: any) {
   shopStat.byPlane.set(p.name, [...(shopStat.byPlane.get(p.name) ?? []), r.gold]);
   if (h.cards.length !== R.SHOP.cards || new Set(h.cards.map((c: any) => c.name)).size !== h.cards.length) fail(`${tag}: shop cards ${h.cards.map((c: any) => c.name)}`);
   const id = RW.identityOf(R.deckOf(r));
-  const on = h.cards.filter((c: any) => cardInfo(c.name)!.colors.length && RW.fitsIdentity(c.name, id)).length;
+  const on = h.cards.filter((c: any) => (cardInfo(c.name)!.colors.length || CHARACTERS.find((x) => x.id === r.charId)!.pack.cards.includes(c.name)) && RW.fitsIdentity(c.name, id)).length; // Nahiri's weapons are colourless
   if (on < R.SHOP.onColour) fail(`${tag}: only ${on} shop cards in the deck's colours`);
   if (h.cards.filter((c: any) => c.was).length !== 1) fail(`${tag}: not one half-price card`);
   for (const c of h.cards) if (!isPlayable(c.name) || !(c.price > 0) || /Planeswalker/.test(cardInfo(c.name)!.type)) fail(`${tag}: bad shop card ${c.name} ${c.price}`);

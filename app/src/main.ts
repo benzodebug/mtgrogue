@@ -5,7 +5,7 @@ import { explainKeyword } from "./vendor/keywords.js";
 import type { CardView, GameViewDto, Prompt, PromptOutput, TargetRef, AvailableAction, StepKind } from "@manabrew/protocol";
 import { Duel, isVisible, type LogEntry } from "./duel.ts";
 import { WHITE_TEST_DECK } from "./decks.ts";
-import { CHARACTERS, type Character } from "./characters.ts";
+import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import { relicByName, startingLifeOf, type Loadout } from "./relics.ts";
 import { START } from "./startpacks.ts";
 import { DeckScreen } from "./deckbuilder.ts";
@@ -77,7 +77,11 @@ const ui = {
   hoverId: null as string | null,
   fresh: new Set<string>(), // AI permanents that just arrived (glow briefly)
   /** "endTurn": pass through the rest of my turn. "toMyTurn": pass through the AI's turn. Both stop if the AI casts something. */
-  passMode: null as null | "endTurn" | "toMyTurn",
+  /** Cards the engine shows (a card returned from a graveyard, a revealed hand): seen in the tray for a moment, play goes on. */
+  shown: null as null | { title: string; from: string; cards: string },
+  passMode: null as null | "endTurn" | "toMyTurn" | "combat" | "main2",
+  /** The turn whose second main phase was asked for by name: it stops there even with nothing to play. */
+  main2Turn: 0,
   logCount: 0,
   bootError: null as string | null,
   screen: "select" as "select" | "duel" | "deck" | "run",
@@ -99,33 +103,34 @@ const ui = {
 // ---- character select -------------------------------------------------------------------------------------------
 const MANA_GLYPH: Record<string, string> = { W: "☀", U: "💧", B: "💀", R: "🔥", G: "🌳" };
 
+const manaIcons = (colors: string) => [...colors].map((c) => `<img class="ms" src="${import.meta.env.BASE_URL}mana/${c}.svg" alt="">`).join("");
 function renderSelect() {
   const el = $("#select");
   const ch = CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0];
   const slots = CHARACTERS.map((c) => {
     const art = artCrop(c.portrait.name, c.portrait.set);
     return `<button class="slot ${c.id === ch.id ? "on" : ""} ${c.playable ? "" : "locked"} c-${c.color}" data-do="pick" data-id="${c.id}" ${c.playable ? "" : "disabled"}>
-      <span class="ring">${art ? `<img src="${esc(art)}" alt="">` : `<i>${MANA_GLYPH[c.color]}</i>`}${c.playable ? "" : `<b class="lock">🔒</b>`}</span>
-      <span class="nm">${esc(c.name)}</span><span class="col">${esc(c.colorName)}</span>
+      <span class="ring">${art ? `<img src="${esc(art)}" alt="">` : `<i>${MANA_GLYPH[c.color[0]]}</i>`}${c.playable ? "" : `<b class="lock">🔒</b>`}</span>
+      <span class="nm">${esc(c.name)}</span><span class="col" title="${esc(c.colorName)}">${manaIcons(c.color)}</span>
     </button>`;
   }).join("");
   const art = artCrop(ch.portrait.name, ch.portrait.set);
   const relic = ch.starterRelic;
-  const signature = ch.signature.map(([name, n]) => {
+  const signature = startingCards(ch).map(([name, n]) => {
     const url = imageByName(name);
     return `<div class="sig-card" title="${esc(name)}">${url ? `<img src="${esc(url)}" alt="${esc(name)}">` : `<span>${esc(name)}</span>`}<b>${n}×</b></div>`;
   }).join("");
   const ready = duel.timings.engineReadyMs != null;
   const openRun = run() && !run()!.result ? run()! : null;
   el.innerHTML = `
-    <div class="sel-head"><h1>Roguewalker</h1><p>Choose your planeswalker</p></div>
+    <div class="sel-head"><h1>Roguewalker</h1><p>Choose your character</p></div>
     <div class="slots">${slots}</div>
     <div class="hero c-${ch.color}">
       <div class="hero-art">${art ? `<img src="${esc(art)}" alt="${esc(ch.name)}">` : ""}<div class="hero-name"><h2>${esc(ch.name)}</h2><p>${esc(ch.tagline)}</p></div></div>
       <div class="hero-info">
         <p class="blurb">${esc(ch.blurb)}</p>
         <div class="facts">
-          <div><span>Colour</span><b>${MANA_GLYPH[ch.color]} ${esc(ch.colorName)}</b></div>
+          <div><span>Colour${ch.color.length > 1 ? "s" : ""}</span><b class="cols">${manaIcons(ch.color)}<em>${esc(ch.colorName)}</em></b></div>
           <div><span>Life</span><b>${relic ? startingLifeOf({ baseLife: 20, relics: [relic] }) : 20}</b><small>${relic?.startLife ? `20 + ${relic.startLife} from the relic` : "starting life"}</small></div>
           <div><span>Start</span><b>5 packs</b><small>new cards every run</small></div>
         </div>
@@ -136,7 +141,7 @@ function renderSelect() {
         ${coop ? lobbyHtml() : `<div class="sel-buttons">
           ${openRun ? `<button class="btn big" data-do="continueRun">Continue ${esc(CHARACTERS.find((c) => c.id === openRun.charId)?.name ?? "")}'s run</button>` : ""}
           <button class="btn primary big" data-do="begin" ${ch.playable ? "" : "disabled"}>${ready ? "Begin run" : "Begin run (loading the rules engine…)"}</button>
-          ${playtest() ? `<button class="btn big" data-do="coopHost">Play with a friend (test: two windows)</button>` : ""}
+          ${playtest() ? `<button class="btn big" data-do="coopHost" title="Two against two. For now only a test: your friend's seat opens in a second window of this browser">With a friend</button>` : ""}
         </div>`}
       </div>
     </div>`;
@@ -266,6 +271,10 @@ function cardHtml(c: CardView | null, cls = "", size?: number): string {
   return `<div class="card text ${cls}"${style}><span>${esc(c.identity.name)}<br><span class="cost">${esc(c.manaCost)}</span></span><span class="type">${esc(c.types.join(" "))}</span>${pt}</div>`;
 }
 
+/** Forge writes a +1/+1 counter as P1P1 and a -1/-1 counter as M1M1. */
+const pretty = (s: unknown) => String(s ?? "").replace(/\b([PM])(\d+)([PM])(\d+)\b/g, (_, a, x, b, y) => `${a === "P" ? "+" : "-"}${x}/${b === "P" ? "+" : "-"}${y}`);
+const counterText = (k: string, n: number) => { const name = pretty(k); return name === k ? `${n} ${k.toLowerCase().replace(/_/g, " ")}` : n > 1 ? `${n}× ${name}` : name; };
+
 // ---- prompt helpers ---------------------------------------------------------------------------------------------
 const P = () => duel.prompt;
 const inputType = () => P()?.input.type;
@@ -279,6 +288,13 @@ function actionsFor(cardId: string): AvailableAction[] {
   const p = P();
   if (!p || p.input.type !== "chooseAction") return [];
   return p.input.actions.filter((a) => (a.type === "undoMana" ? a.cardId === cardId : (a as any).cardId === cardId));
+}
+/** Questions with a single sensible answer, which the game gives itself: one option, the order of simultaneous triggers. */
+function isNoChoice(p: Prompt) {
+  const i = p.input;
+  return (i.type === "chooseFromSelection" && i.options.length === 1 && i.minTotal === 1)
+    || (i.type === "reorder" && (i.items.length < 2 || /trigger/i.test(i.presentation.title)))
+    || i.type === "chooseDamageAssignmentOrder";
 }
 function hasRealAction(p: Prompt) {
   return p.input.type === "chooseAction" && p.input.actions.some((a) => a.type === "cast" || (a.type === "activateAbility" && !a.isManaAbility));
@@ -296,8 +312,11 @@ function passes(p: Prompt, v: GameViewDto): boolean {
   const aiOnStack = v.stack.some((s) => !duel.isFriend(s.controllerId));
   if (ui.passMode === "endTurn" && !myTurn) ui.passMode = null;
   if (ui.passMode === "toMyTurn" && myTurn) ui.passMode = null;
+  if (ui.passMode === "combat" && (!myTurn || phaseOf(v.step) >= 2)) ui.passMode = null;
+  if (ui.passMode === "main2" && (!myTurn || phaseOf(v.step) >= 3)) ui.passMode = null;
   if (ui.passMode && !aiOnStack) return true;
   if (!$<HTMLInputElement>("#smartStops").checked) return false;
+  if (myTurn && v.step === "main2" && ui.main2Turn === v.turn && !v.stack.length) return false; // asked for it
   if (!hasRealAction(p)) return true;
   if (aiOnStack) return false; // always get the chance to answer the AI
   if (v.stack.length) return true; // only our own spells: let them resolve
@@ -320,6 +339,13 @@ function autoRespond() {
     else if (ui.payTries === 3) toast(`Couldn't pay ${p.input.manaCost} for ${p.input.cardName} automatically: tap lands yourself, or cancel.`);
   }
   if (p.input.type !== "payManaCost") ui.payKey = "";
+  // "Choose one" of one (Forge asks which counter Tidepool Vial gives): no choice at all
+  const noChoice = p.input;
+  if (isNoChoice(p)) return void setTimeout(() => {
+    if (noChoice.type === "chooseFromSelection") send({ type: "chooseFromSelection", output: { type: "selectionDecision", chosenIndices: [0] } });
+    else if (noChoice.type === "reorder") send({ type: "reorder", output: { type: "reorderDecision", orderedIds: noChoice.items.map((x) => x.id) } });
+    else if (noChoice.type === "chooseDamageAssignmentOrder") send({ type: "chooseDamageAssignmentOrder", output: { type: "damageAssignmentOrderDecision", orderedBlockerIds: noChoice.blockerIds } });
+  });
   if (p.input.type === "diceRolled") setTimeout(() => send({ type: "diceRolled", output: { type: "diceRolledAcknowledged" } }));
   // Searching the library for a start-of-game relic (Surveyor's Stake) first shows the whole library: skip that look.
   // Forge's note that its AI plays some card of its own deck poorly (Moonmist) is for deck builders, not the player
@@ -342,6 +368,14 @@ function autoRespond() {
     ui.attackRefused = true; // Forge's empty window says nothing: explain it when it asks again (below)
     return void setTimeout(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
   }
+  if (p.input.type === "revealCards" && !(duel.view.turn === 1 && duel.view.step === "untap")) {
+    const i = p.input;
+    if (i.cards.length) {
+      const now = ui.shown = { title: i.presentation.title, from: p.sourceCard?.identity.name ?? "", cards: i.cards.map((c) => cardHtml({ ...c, visibility: "visible" } as CardView, "", 110)).join("") };
+      setTimeout(() => { if (ui.shown === now) { ui.shown = null; renderModal(); } }, 2200 + 600 * Math.min(i.cards.length, 7));
+    } else if (i.presentation.title) toast(i.presentation.title);
+    return void setTimeout(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
+  }
   if (p.input.type === "chooseAttackers") {
     ui.attackers.clear();
     ui.attackAt.clear();
@@ -350,6 +384,9 @@ function autoRespond() {
     const forced = p.input.attackers.map((a) => duel.card(a.attackerId)).filter((c) => !!c && isVisible(c) && /attacks each (turn|combat)[^.]*if able/i.test(c.text ?? "")) as CardView[];
     for (const c of forced) ui.attackers.add(c.id);
     if (ui.attackRefused) toast(forced.length ? `${[...new Set(forced.map((c) => (isVisible(c) ? c.identity.name : "")))].join(" and ")} must attack if able, so it has to be part of the attack.` : "That attack isn't allowed: a creature has to attack, or can't attack like this. Check the card texts and choose again.");
+    // on the way to the second main phase or the end of the turn: no attack (unless a creature has to)
+    if (!forced.length && !ui.attackRefused && (ui.passMode === "main2" || ui.passMode === "endTurn")) setTimeout(() => send({ type: "chooseAttackers", output: { type: "declareAttackers", assignments: [] } }));
+    else ui.passMode = null;
     ui.attackRefused = false;
   }
   if (p.input.type === "chooseBlockers") { ui.blocks.clear(); ui.pendingBlocker = null; }
@@ -408,7 +445,7 @@ const BAR_ARM_MS = 450;
 let barSig = "", barAt = 0, barTimer: number | undefined;
 function armBar(board: HTMLElement) {
   const btns = [...board.querySelectorAll<HTMLElement>(".promptbar [data-do]")];
-  const sig = btns.map((b) => b.dataset.do).join("|") + "#" + (duel.view?.step ?? "") + (duel.view?.turn ?? "");
+  const sig = btns.map((b) => b.dataset.do).join("|") + "#" + (duel.view?.step ?? "") + (duel.view?.turn ?? "") + (/^(chooseBoolean|chooseFromSelection|chooseNumber|chooseColor|mulligan)$/.test(inputType() ?? "") ? P()!.promptId : "");
   if (sig !== barSig) { barSig = sig; barAt = performance.now(); }
   const left = BAR_ARM_MS - (performance.now() - barAt);
   if (left <= 0 || !btns.length) return;
@@ -518,6 +555,7 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
   const active = duel.view?.activePlayerId === p.id ? " active" : "";
   const tgt = targetState("player", p.id) + " " + targetedByAi(p.id);
   const pool = Object.entries(p.manaPool ?? {}).filter(([, n]) => n).map(([c, n]) => `${n}${c}`).join(" ");
+  const marks = Object.entries(p.counters ?? {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", "); // Meren's experience, poison
   const gyCards = (duel.zone(p.id, "graveyard")?.cards ?? []).filter(isVisible);
   const gyTop = gyCards[gyCards.length - 1];
   const exCards = (duel.zone(p.id, "exile")?.cards ?? []).filter(isVisible);
@@ -545,7 +583,7 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
     <div class="pname">${esc(seat && !p.isHuman ? seat.name : ch ? ch.name : side === "me" ? "You" : p.name)}</div>
     <div class="relics ${relicCards.length > 8 ? "many" : ""}">${relics}</div>
     <div class="piles">${piles}</div>
-    <div class="handcount">${side === "them" || mate ? `Hand ${handCount}` : ""}${pool ? ` · Mana ${esc(pool)}` : ""}</div>
+    <div class="handcount">${[side === "them" || mate ? `Hand ${handCount}` : "", pool ? `Mana ${esc(pool)}` : "", esc(marks)].filter(Boolean).join(" · ")}</div>
   </div>`;
 }
 
@@ -564,6 +602,7 @@ const PHASES: [string, StepKind[]][] = [
   ["Main 2", ["main2"]],
   ["End", ["endOfTurn", "cleanup"]],
 ];
+const phaseOf = (step: StepKind) => PHASES.findIndex(([, steps]) => steps.includes(step));
 const SUBSTEP: Partial<Record<StepKind, string>> = {
   untap: "Untap", upkeep: "Upkeep", draw: "Draw", combatBegin: "Begin", combatDeclareAttackers: "Attack",
   combatDeclareBlockers: "Block", combatFirstStrikeDamage: "First strike", combatDamage: "Damage", combatEnd: "End",
@@ -573,8 +612,14 @@ const SUBSTEP: Partial<Record<StepKind, string>> = {
 function phaseTrack(v: GameViewDto) {
   const mine = v.activePlayerId === duel.me?.id;
   const at = PHASES.findIndex(([, steps]) => steps.includes(v.step));
-  const phases = PHASES.map(([label, steps], i) =>
-    `<div class="ph ${i < at ? "past" : i === at ? "now" : ""}"><span>${label}</span><small>${i === at && steps.length > 1 ? SUBSTEP[v.step] ?? "" : ""}</small></div>`).join(`<i class="sep"></i>`);
+  // on your turn the phases ahead are buttons: Combat, Main 2, End
+  const type = inputType(), free = mine && !v.stack.length && !v.gameOver && (type === "chooseAction" || type === "chooseAttackers");
+  const GO: Record<number, string> = { 2: "combat", 3: "main2", 4: "endTurn" };
+  const WHAT: Record<number, string> = { 2: "Go to combat", 3: "Go to your second main phase", 4: "End your turn" };
+  const phases = PHASES.map(([label, steps], i) => {
+    const inner = `<span>${label}</span><small>${i === at && steps.length > 1 ? SUBSTEP[v.step] ?? "" : ""}</small>`, cls = `ph ${i < at ? "past" : i === at ? "now" : ""}`;
+    return free && i > at && GO[i] ? `<button class="${cls} go" data-do="phase" data-v="${GO[i]}" title="${WHAT[i]}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
+  }).join(`<i class="sep"></i>`);
   const ours = duel.isFriend(v.activePlayerId);
   return `<div class="turnbanner ${ours ? "mine" : "theirs"}"><span class="n">Turn ${v.turn}</span>${mine ? "Your turn" : `${esc(aiName())}'s turn`}</div>
     <div class="phases ${ours ? "mine" : "theirs"}">${phases}</div>`;
@@ -600,7 +645,7 @@ function stackZone(v: GameViewDto, entering: Set<string>) {
   };
   const tname = (t: { kind: string; id: string }) => t.kind === "player" ? (t.id === duel.me?.id ? "you" : duel.playerName(t.id)) : duel.card(t.id)?.identity.name ?? "?";
   const theirs = !duel.isFriend(top.controllerId);
-  const ability = stackVerb(top).includes("activ") ? `<div class="what">${esc((top.text || "").replace(/^.*?\(\d+\) - /, ""))}</div>` : "";
+  const ability = stackVerb(top).includes("activ") ? `<div class="what">${esc(pretty(top.text || "").replace(/^.*?\(\d+\) - /, ""))}</div>` : "";
   // spells on the stack are targets too (Counterspell): click them like a card on the battlefield
   const tgt = (s: typeof top) => (targetState("spell", s.id) ? ` data-stack="${esc(s.id)}"` : "");
   const tcls = (s: typeof top) => targetState("spell", s.id);
@@ -622,10 +667,12 @@ function half(ownerId: string, side: "mine" | "them") {
   const mine = all.filter((c) => c.controllerId === ownerId && !c.attachedTo);
   void cards;
   const lands = mine.filter((c) => c.types.includes("Land"));
-  const others = mine.filter((c) => !c.types.includes("Land"));
-  const rows = side === "them"
-    ? [rowHtml(lands, "lands", "No lands"), rowHtml(others, "", "No creatures or other permanents")]
-    : [rowHtml(others, "", "No creatures or other permanents"), rowHtml(lands, "lands", "No lands")];
+  const creatures = mine.filter((c) => !c.types.includes("Land") && c.types.includes("Creature"));
+  const others = mine.filter((c) => !c.types.includes("Land") && !c.types.includes("Creature"));
+  // the back row: lands in the middle, artifacts and enchantments at its right end (the lands never move for them)
+  const back = `<div class="backrow"><div class="cell land-cell">${rowHtml(lands, "lands", "No lands")}</div><div class="cell other-cell">${rowHtml(others, "others", "No artifacts or enchantments")}</div></div>`;
+  const front = rowHtml(creatures, "creatures", "No creatures");
+  const rows = side === "them" ? [back, front] : [front, back];
   return `<div class="half ${side}">${side === "mine" ? halfName(ownerId) : ""}${rows.join("")}</div>`;
 }
 
@@ -669,7 +716,7 @@ function permHtml(c: Visible) {
   for (const ca of duel.view?.combatAssignments ?? []) {
     if (ca.blockerId === c.id) badges.push(`<span class="badge blk">blocking ${esc(duel.card(ca.attackerId)?.identity.name ?? "")}</span>`);
   }
-  const counters = Object.entries(c.counters ?? {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ");
+  const counters = Object.entries(c.counters ?? {}).filter(([, n]) => n).map(([k, n]) => counterText(k, Number(n))).join(", ");
   if (counters) badges.push(`<span class="badge counters">${esc(counters)}</span>`);
   // what the creature can do and what state it's in, as icons with words in the tooltip (not colour alone)
   if (c.types.includes("Creature")) {
@@ -740,10 +787,7 @@ function hand(ownerId: string) {
 function promptBar(): string {
   const p = P();
   const v = duel.view!;
-  if (v.gameOver && duel.coop) return bar("The duel is over.", `<button class="btn primary" data-do="coopAgain">Play again together</button><button class="btn" data-do="menu">Main menu</button>`);
-  if (v.gameOver) return ui.opponent
-    ? bar("The duel is over.", `<button class="btn primary" data-do="toRun">Continue</button>`)
-    : bar("The duel is over.", `<button class="btn primary" data-do="new">Play again</button><button class="btn" data-do="menu">Main menu</button>`);
+  if (v.gameOver) return resultBar(v);
   if (!p) return `<div class="promptbar waiting"><span class="msg">${duel.coop && v.turn < 1 ? "The others are looking at their opening hands…" : v.activePlayerId === duel.me?.id ? (duel.coop ? "Waiting for the others…" : "Moving on…") : `${esc(aiName())} is playing…`}</span></div>`;
   const i = p.input;
   const src = p.sourceCard ? ` <small>${esc(p.sourceCard.identity.name)}${p.sourceAbilityText ? ": " + esc(p.sourceAbilityText) : ""}</small>` : "";
@@ -780,19 +824,70 @@ function promptBar(): string {
         `<button class="btn" data-do="clearBlocks">Clear</button><button class="btn primary" data-do="block">${ui.blocks.size ? `Block with ${ui.blocks.size}` : "No blocks"}</button>`);
     case "chooseBoardTargets": {
       const n = ui.targets.length;
-      return bar(`${esc(i.presentation.title)} <small>Choose ${i.minTargets === i.maxTargets ? i.maxTargets : `${i.minTargets}-${i.maxTargets}`} target(s) (green glow).${src}</small>`,
+      return bar(`${esc(i.presentation.title === "Friendly" ? "Choose a target" : i.presentation.title)} <small>Choose ${i.minTargets === i.maxTargets ? i.maxTargets : `${i.minTargets}-${i.maxTargets}`} target(s) (green glow).${src}</small>`,
         `${i.maxTargets > 1 || i.minTargets === 0 ? `<button class="btn primary" data-do="targets" ${n < i.minTargets ? "disabled" : ""}>Done (${n})</button>` : ""}${i.cancellable ? `<button class="btn" data-do="cancelTargets">Cancel</button>` : ""}`);
     }
     case "mulliganPutBack":
       return bar(`Put ${i.count} card(s) from your hand on the bottom of your library (click them). ${ui.putBack.size}/${i.count}`,
         `<button class="btn primary" data-do="putBack" ${ui.putBack.size !== i.count ? "disabled" : ""}>Confirm</button>`);
-    default:
-      return bar("Make a choice in the window.", "");
+    case "mulligan":
+      return bar(`<b>${i.mulliganCount ? `Mulligan ${i.mulliganCount}: keep this hand?` : "Keep this opening hand?"}</b><small>A mulligan draws 7 new cards; then you put ${i.mulliganCount + 1 === 1 ? "one of them" : `${i.mulliganCount + 1} of them`} on the bottom.</small>`,
+        `<button class="btn primary" data-do="keep">Keep</button><button class="btn" data-do="mulligan">Mulligan</button>`);
+    case "chooseBoolean": {
+      const why = i.presentation.description ?? i.presentation.text;
+      return bar(`<b>${esc(pretty(i.presentation.title))}</b>${why ? `<small>${esc(pretty(why))}</small>` : ""}`,
+        `<button class="btn primary" data-do="bool" data-v="1">${esc(i.confirmLabel || "Yes")}</button><button class="btn" data-do="bool" data-v="0">${esc(i.denyLabel || "No")}</button>`);
+    }
+    case "chooseFromSelection": {
+      if (isNoChoice(p)) break;
+      if (i.maxTotal !== 1 || i.options.length > 6) break; // several at once, or a long list: the tray
+      const why = i.presentation.description ?? i.presentation.text;
+      return bar(`<b>${esc(pretty(i.presentation.title))}</b><small>${esc(pretty(why ?? "Choose one."))}</small>`,
+        i.options.map((o, n) => `<button class="btn option" data-do="pickOption" data-v="${n}">${esc(pretty(o.label))}</button>`).join("") + (i.minTotal === 0 ? `<button class="btn" data-do="pickOption" data-v="-1">None</button>` : ""));
+    }
+    case "chooseNumber":
+      return bar(`<b>${esc(pretty(i.presentation.title))}</b><small>From ${i.min} to ${i.max}.</small><input type="number" id="num" min="${i.min}" max="${i.max}" value="${i.max}">`, `<button class="btn primary" data-do="number">Confirm</button>`);
+    case "chooseColor":
+      return bar(`<b>${esc(pretty(i.presentation.title))}</b>`, `<div class="colors">${i.validColors.map((c) => `<button class="btn" data-do="color" data-v="${esc(c)}" title="${esc(c)}">${manaIcons(c)}</button>`).join("")}</div>`);
+    case "chooseCombatDamageAssignment": {
+      // suggested: enough to kill each blocker in turn, what's left goes through (or to the first blocker)
+      let left = i.totalDamage;
+      const give = i.blockerIds.map((id) => { const c = duel.card(id), n = Math.min(left, Math.max(1, Number(c?.toughness ?? 1) - Number(c?.damage ?? 0))); left -= n; return n; });
+      if (!i.defenderId && give.length) { give[0] += left; left = 0; }
+      const line = (name: string, id: string, n: number) => `<label class="assign"><span>${esc(name)}</span><input type="number" data-assign="${esc(id)}" min="0" max="${i.totalDamage}" value="${n}"></label>`;
+      return bar(`<b>Assign ${i.totalDamage} combat damage</b>${i.blockerIds.map((id, n) => line(duel.card(id)?.identity.name ?? id, id, give[n])).join("")}${i.defenderId ? line(duel.playerName(i.defenderId), i.defenderId, left) : ""}`, `<button class="btn primary" data-do="assign">Confirm</button>`);
+    }
   }
+  if (isNoChoice(p) || i.type === "diceRolled") return `<div class="promptbar waiting"><span class="msg">Moving on…</span></div>`;
+  return bar("Choose in the tray below.", "");
 }
 const bar = (msg: string, buttons: string) => `<div class="promptbar"><span class="msg">${msg}</span><div class="buttons">${buttons}</div></div>`;
 
+/** The end of the duel, in the action box: the table stays in full view (the call-out "Victory" comes first). */
+function resultBar(v: GameViewDto): string {
+  if (performance.now() < endShownAt) return `<div class="promptbar waiting"><span class="msg">The duel is over.</span></div>`;
+  const win = duel.won, r = ui.opponent ? run() : null, life = duel.me ? shownLife(duel.me) : 0;
+  const head = win ? "Victory!" : r || v.winnerId ? "Defeat" : "Draw";
+  let text: string, buttons: string;
+  if (r) {
+    // in a run: the result is final (no replay); Continue goes to the reward or the run's end
+    const foe = esc(ui.opponent!.name);
+    text = !win ? `${foe} won. The run is over.`
+      : ui.opponent!.tier === "boss" ? `You beat ${foe}! Your life is back to ${r.maxLife}.`
+      : `You beat ${foe} with ${life} life left.${r.life > life ? ` A rest brings you back to ${r.life}.` : ` You carry on at ${r.life}.`}`;
+    buttons = `<button class="btn primary" data-do="toRun">Continue</button>`;
+  } else if (duel.coop) {
+    text = win ? `You won together, with ${life} life left.` : "Your enemies won this one.";
+    buttons = `${coop?.lost ? "" : `<button class="btn primary" data-do="coopAgain">Play again together</button>`}<button class="btn" data-do="menu">Main menu</button>`;
+  } else {
+    text = win ? "You beat the AI." : v.winnerId ? "The AI won this one." : "Nobody won.";
+    buttons = `<button class="btn primary" data-do="new">Play again</button><button class="btn" data-do="menu">Main menu</button>`;
+  }
+  return bar(`<strong class="result ${win ? "win" : "loss"}">${head}</strong>${text} Turn ${v.turn}.`, buttons);
+}
+
 // ---- modal prompts ----------------------------------------------------------------------------------------------
+let modalSig = "";
 function renderModal() {
   const m = $("#modal");
   const p = P();
@@ -801,68 +896,33 @@ function renderModal() {
   if (duel.coop && coop?.lost && !v?.gameOver) {
     html = `<h2>The duel has ended</h2><p>${esc(coop.lost)}</p><div class="buttons"><button class="btn primary" data-do="menu">Main menu</button></div>`;
   } else if (v?.gameOver) {
-    const win = duel.won;
-    const r = ui.opponent ? run() : null;
-    if (r) {
-      // in a run: the result is final (no replay); Continue goes to the reward or the run's end
-      const life = duel.me ? shownLife(duel.me) : 0;
-      const msg = win
-        ? (ui.opponent!.tier === "boss" ? `You beat ${esc(ui.opponent!.name)}! Your life is back to ${r.maxLife}.` : `You beat ${esc(ui.opponent!.name)} with ${life} life left.${r.life > life ? ` A rest brings you back to ${r.life}.` : ` You carry on at ${r.life}.`}`)
-        : `${esc(ui.opponent!.name)} won. The run is over.`;
-      html = `<h2>${win ? "Victory!" : "Defeat"}</h2><p>${msg} Turn ${v.turn}.</p>
-        <div class="buttons"><button class="btn" data-do="closeModal">Look at the board</button><button class="btn primary" data-do="toRun">Continue</button></div>`;
-    } else if (duel.coop) {
-      html = `<h2>${win ? "Victory!" : v.winnerId ? "Defeat" : "Draw"}</h2><p>${win ? `You won together, with ${duel.me ? shownLife(duel.me) : 0} life left.` : "Your enemies won this one."} Turn ${v.turn}.</p>
-        <div class="buttons"><button class="btn" data-do="closeModal">Look at the board</button><button class="btn" data-do="menu">Main menu</button>${coop?.lost ? "" : `<button class="btn primary" data-do="coopAgain">Play again together</button>`}</div>`;
-    } else {
-      html = `<h2>${win ? "Victory!" : v.winnerId ? "Defeat" : "Draw"}</h2><p>${win ? "You beat the AI." : v.winnerId ? "The AI won this one." : "Nobody won."} Turn ${v.turn}.</p>
-        <div class="buttons"><button class="btn" data-do="closeModal">Look at the board</button><button class="btn" data-do="menu">Main menu</button><button class="btn primary" data-do="new">Play again</button></div>`;
-    }
-    if (m.dataset.dismissed === "over" || performance.now() < endShownAt) html = "";
+    // the result is in the action box (resultBar)
   } else if (p) {
     const i = p.input;
-    const title = (t: string, d?: string) => `<h2>${esc(t)}</h2>${d ? `<p>${esc(d)}</p>` : ""}${p.sourceCard ? `<p>${esc(p.sourceCard.identity.name)}${p.sourceAbilityText ? ": " + esc(p.sourceAbilityText) : ""}</p>` : ""}`;
+    const seat = /Seat of the/.test(p.sourceCard?.identity.name ?? ""); // the hidden card that carries the relics
+    const title = (t: string, d?: string) => `<h2>${esc(/Seat of the/.test(t) ? "Your relic: choose a card" : t)}</h2>${d ? `<p>${esc(d)}</p>` : ""}${p.sourceCard && !seat ? `<p>${esc(p.sourceCard.identity.name)}${p.sourceAbilityText ? ": " + esc(p.sourceAbilityText) : ""}</p>` : ""}`;
     switch (i.type) {
-      case "mulligan": {
-        const cards = i.handCardIds.map((id) => duel.card(id));
-        html = `${title(i.mulliganCount ? `Mulligan ${i.mulliganCount}: keep this hand?` : "Keep this opening hand?", "London mulligan: if you mulligan, you draw 7 new cards and put one card per mulligan on the bottom.")}
-          <div class="cards">${cards.map((c) => cardHtml(c, "", 110)).join("")}</div>
-          <div class="buttons"><button class="btn" data-do="mulligan">Mulligan</button><button class="btn primary" data-do="keep">Keep</button></div>`;
-        break;
-      }
-      case "chooseBoolean":
-        html = `${title(i.presentation.title, i.presentation.description ?? i.presentation.text)}
-          <div class="buttons"><button class="btn" data-do="bool" data-v="0">${esc(i.denyLabel || "No")}</button><button class="btn primary" data-do="bool" data-v="1">${esc(i.confirmLabel || "Yes")}</button></div>`;
-        break;
       case "chooseFromSelection":
+        if (isNoChoice(p) || (i.maxTotal === 1 && i.options.length <= 6)) break; // in the action box
         html = `${title(i.presentation.title, i.presentation.description ?? i.presentation.text)}
-          <div class="options">${i.options.map((o, n) => `<label><input type="${i.maxTotal === 1 ? "radio" : "checkbox"}" name="sel" value="${n}"> ${esc(o.label)}</label>`).join("")}</div>
+          <div class="options">${i.options.map((o, n) => `<label><input type="${i.maxTotal === 1 ? "radio" : "checkbox"}" name="sel" value="${n}"> ${esc(pretty(o.label))}</label>`).join("")}</div>
           <div class="buttons"><button class="btn primary" data-do="selection">Confirm</button></div>`;
         break;
       case "chooseCards":
         html = `${title(i.presentation.title, `${i.presentation.description ? i.presentation.description.trim().replace(/[.:]?$/, ": ") : ""}${i.presentation.description ? "choose" : "Choose"} ${i.min === i.max ? i.max : `${i.min}-${i.max}`}.`)}
-          <div class="cards" data-pick="cards">${i.cards.map((c) => `<div data-pickid="${esc(c.id)}">${cardHtml({ ...c, visibility: "visible" } as CardView, "", 110)}</div>`).join("")}</div>
-          <div class="buttons"><button class="btn primary" data-do="cards">Confirm</button></div>`;
+          <div class="cards" data-pick="cards">${(i.max === 1 && /library/i.test(i.presentation.description ?? "") ? i.cards.filter((c, n) => i.cards.findIndex((x) => x.identity.name === c.identity.name) === n) : i.cards).map((c) => `<div data-pickid="${esc(c.id)}">${cardHtml({ ...c, visibility: "visible" } as CardView, "", 110)}</div>`).join("")}</div>
+          ${i.max === 1 && i.min === 1 ? "" : `<div class="buttons"><button class="btn ${i.max === 1 ? "" : "primary"}" data-do="cards">${i.max === 1 ? "None" : "Confirm"}</button></div>`}`;
         break;
-      case "chooseNumber":
-        html = `${title(i.presentation.title, `From ${i.min} to ${i.max}.`)}<p><input type="number" id="num" min="${i.min}" max="${i.max}" value="${i.max}"></p>
-          <div class="buttons"><button class="btn primary" data-do="number">Confirm</button></div>`;
+      case "reorder": {
+        if (isNoChoice(p)) break;
+        const key = String(p.promptId);
+        if (ui.scry?.key !== key) ui.scry = { key, order: i.items.map((c) => c.id), bottom: new Set() };
+        const byId = new Map(i.items.map((x) => [x.id, x.card]));
+        html = `${title(i.presentation.title, i.presentation.description ?? "")}<p>Drag the cards, or click one to put it first.</p>
+          <div class="cards scry">${ui.scry.order.map((id, n) => `<div class="scry-card ${ui.scryDrag === id ? "dragging" : ""}" draggable="true" data-scryid="${esc(id)}">${cardHtml({ ...byId.get(id)!, visibility: "visible" } as CardView, "", 110)}<span class="where">${n + 1}</span></div>`).join("")}</div>
+          <div class="buttons"><button class="btn primary" data-do="reorder">Confirm</button></div>`;
         break;
-      case "chooseColor":
-        html = `${title(i.presentation.title)}<div class="buttons">${i.validColors.map((c) => `<button class="btn" data-do="color" data-v="${esc(c)}">${esc(c)}</button>`).join("")}</div>`;
-        break;
-      case "chooseDamageAssignmentOrder":
-        html = `${title("Order the blockers", "Damage is assigned in this order.")}<p>${i.blockerCards.map((c) => esc(c.identity.name)).join(" → ")}</p>
-          <div class="buttons"><button class="btn primary" data-do="order">Keep this order</button></div>`;
-        break;
-      case "chooseCombatDamageAssignment":
-        html = `${title(`Assign ${i.totalDamage} combat damage`)}<div class="options">${i.blockerIds.map((id, n) => `<label>${esc(duel.card(id)?.identity.name ?? id)} <input type="number" data-assign="${esc(id)}" min="0" max="${i.totalDamage}" value="${n === 0 ? i.totalDamage : 0}"></label>`).join("")}
-          ${i.defenderId ? `<label>${esc(duel.playerName(i.defenderId))} <input type="number" data-assign="${esc(i.defenderId)}" min="0" max="${i.totalDamage}" value="0"></label>` : ""}</div>
-          <div class="buttons"><button class="btn primary" data-do="assign">Confirm</button></div>`;
-        break;
-      case "reorder":
-        html = `${title(i.presentation.title)}<p>${i.items.map((it) => esc(it.card.identity.name)).join(" → ")}</p><div class="buttons"><button class="btn primary" data-do="reorder">Keep this order</button></div>`;
-        break;
+      }
       case "scry": {
         // the order and top/bottom choices live in ui.scry, so a redraw never loses them
         const key = String(p.promptId);
@@ -873,17 +933,18 @@ function renderModal() {
           <div class="buttons"><button class="btn primary" data-do="scry">Confirm</button></div>`;
         break;
       }
-      case "revealCards":
-        html = `${title(i.presentation.title)}<div class="cards">${i.cards.map((c) => cardHtml({ ...c, visibility: "visible" } as CardView, "", 110)).join("")}</div><div class="buttons"><button class="btn primary" data-do="reveal">OK</button></div>`;
-        break;
       case "chooseBoardTargets":
         html = targetGallery(i, title);
         break;
     }
   }
+  if (!html && ui.shown && !v?.gameOver) html = `<!--shown--><h2>${esc(ui.shown.title)}</h2>${ui.shown.from ? `<p>${esc(ui.shown.from)}</p>` : ""}<div class="cards">${ui.shown.cards}</div>`;
   if (ui.screen !== "duel") html = ""; // the duel's windows never cover the select or deck screen
   m.hidden = !html;
-  m.innerHTML = html ? `<div class="box">${html}</div>` : "";
+  // the same window isn't built again: no flicker, and ticked boxes stay ticked
+  const sig = html && `${p?.promptId ?? ""}|${html}`;
+  if (modalSig !== sig || !html) m.innerHTML = html ? `<div class="box${html.startsWith("<!--shown-->") ? " shown" : ""}">${html}</div>` : "";
+  modalSig = sig;
 }
 
 /**
@@ -913,7 +974,8 @@ function targetGallery(i: Extract<Prompt["input"], { type: "chooseBoardTargets" 
   };
   const sections = [...groups].map(([w, ts]) => `<div class="tg-group"><span class="tag">${esc(w)} · ${ts.length}</span><div class="cards">${ts.map(tile).join("")}</div></div>`).join("");
   const n = ui.targets.length, multi = i.maxTargets > 1 || i.minTargets === 0;
-  return `${title(i.presentation.title, `Choose ${i.minTargets === i.maxTargets ? i.maxTargets : `${i.minTargets}-${i.maxTargets}`} target${i.maxTargets === 1 ? "" : "s"}. Every legal target is shown here.`)}
+  // Forge calls anything that isn't harmful "Friendly"
+  return `${title(i.presentation.title === "Friendly" ? "Choose a card" : i.presentation.title, `Choose ${i.minTargets === i.maxTargets ? i.maxTargets : `${i.minTargets}-${i.maxTargets}`} target${i.maxTargets === 1 ? "" : "s"}. Every legal target is shown here.`)}
     <div class="tg-gallery">${sections}</div>
     <div class="buttons">${i.cancellable ? `<button class="btn" data-do="cancelTargets">Cancel</button>` : ""}${multi ? `<button class="btn primary" data-do="targets" ${n < i.minTargets ? "disabled" : ""}>Done (${n})</button>` : ""}</div>`;
 }
@@ -942,7 +1004,7 @@ function addLog(entries: LogEntry[]) {
   for (const e of entries) {
     const li = document.createElement("li");
     li.className = e.turnHeader ? "turn" : e.who ?? "sys";
-    li.textContent = e.text;
+    li.textContent = pretty(e.text);
     ol.append(li);
   }
   while (ol.children.length > 400) ol.firstElementChild?.remove();
@@ -1057,9 +1119,10 @@ function toggleTarget(id: string) {
 async function newDuel() {
   const ch = ui.character;
   if (duel.coop) return;
-  if (!ch?.deck) return showSelect();
+  if (!ch) return showSelect();
   const r = run();
   const inRun = !!(r && r.charId === ch.id && !r.result && r.fight && !r.queue.length);
+  if (!inRun && !ch.deck) return showSelect();
   const setup = inRun ? duelSetup(r!, ch) : null;
   ui.opponent = setup?.enemy ?? null;
   clearTable();
@@ -1070,7 +1133,7 @@ async function newDuel() {
     const me: Loadout = setup?.me ?? { baseLife: BASE_LIFE, relics: ch.starterRelic ? [ch.starterRelic] : [] };
     const ai = setup?.ai ?? { baseLife: 20, relics: [] };
     if (playtest()) me.healTo = startingLifeOf({ ...me, baseLife: inRun ? r!.maxLife : me.baseLife });
-    const myDeck = setup?.myDeck ?? { name: ch.deck.name, cards: ch.deck.cards };
+    const myDeck = setup?.myDeck ?? { name: ch.deck!.name, cards: ch.deck!.cards };
     const theirDeck = setup?.theirDeck ?? OPPONENT_DECK;
     duel.aiName = setup ? setup.enemy.name : null;
     showVersus(setup?.enemy.name ?? "The AI", startingLifeOf(ai), startingLifeOf(me));
@@ -1086,9 +1149,8 @@ async function newDuel() {
 /** Everything the screen remembers of the duel before. */
 function clearTable() {
   ui.duelScored = false;
-  $("#modal").dataset.dismissed = "";
   $("#log").innerHTML = "";
-  ui.passMode = null;
+  ui.passMode = null; ui.main2Turn = 0; ui.shown = null;
   lastLife.clear();
   lifeHeld.clear();
   announcedTurn = ""; endShownAt = 0;
@@ -1138,7 +1200,7 @@ function lobbyHtml() {
     : `Your friend is here${them ? ` and ${c.friend.ready ? "ready as" : "looking at"} ${esc(them.name)}` : ""}.`;
   return `<div class="lobby"><span class="tag">Two against two · ${TEAM_LIFE} life together</span>
     ${c.role === "host" && !c.friend ? `<p>Open this link in a second window of this browser:</p><div class="invite"><input readonly value="${esc(c.inviteUrl)}" aria-label="Invite link"><button class="btn" data-do="coopCopy">Copy</button></div>` : ""}
-    <p class="hint">${status} ${c.starting ? "The duel is starting…" : "Choose your planeswalker above. Your deck is built from five fresh packs."}</p>
+    <p class="hint">${status} ${c.starting ? "The duel is starting…" : "Choose your character above. Your deck is built from five fresh packs."}</p>
     <div class="sel-buttons"><button class="btn big" data-do="coopLeave">Leave</button>
       <button class="btn primary big" data-do="coopReady" ${c.friend && !c.lost && !c.starting ? "" : "disabled"}>${c.me.ready ? "Not ready" : "Ready"}</button></div></div>`;
 }
@@ -1255,12 +1317,17 @@ document.addEventListener("click", (ev) => {
     if (d === "begin") { const ch = CHARACTERS.find((c) => c.id === ui.picked); if (ch) void beginRun(ch); return; }
     if (d === "continueRun") return showRun();
     if (d === "toRun") return showRun();
-    if (d === "closeModal") { $("#modal").dataset.dismissed = "over"; return render(); }
     if (!p) return;
     const i = p.input as any;
     switch (d) {
       case "pass": return pass();
       case "endTurn": ui.passMode = "endTurn"; return pass();
+      case "phase": {
+        const to = doEl.dataset.v as "combat" | "main2" | "endTurn";
+        ui.passMode = to;
+        if (to === "main2") ui.main2Turn = duel.view?.turn ?? 0;
+        return i.type === "chooseAttackers" ? send({ type: "chooseAttackers", output: { type: "declareAttackers", assignments: [] } }) : pass();
+      }
       case "toMyTurn": ui.passMode = "toMyTurn"; return pass();
       case "autopay": return send({ type: "payManaCost", output: { type: "pay", auto: true } });
       case "cancelPay": return send({ type: "payManaCost", output: { type: "cancel" } });
@@ -1282,6 +1349,7 @@ document.addEventListener("click", (ev) => {
       case "keep": return send({ type: "mulligan", output: { type: "mulliganDecision", keep: true } });
       case "mulligan": return send({ type: "mulligan", output: { type: "mulliganDecision", keep: false } });
       case "bool": return send({ type: "chooseBoolean", output: { type: "decision", value: doEl.dataset.v === "1" } });
+      case "pickOption": return send({ type: "chooseFromSelection", output: { type: "selectionDecision", chosenIndices: Number(doEl.dataset.v) < 0 ? [] : [Number(doEl.dataset.v)] } });
       case "selection": {
         const chosen = [...document.querySelectorAll<HTMLInputElement>('#modal input[name="sel"]:checked')].map((x) => Number(x.value));
         if (chosen.length < i.minTotal) return toast(`Choose at least ${i.minTotal}.`);
@@ -1294,14 +1362,13 @@ document.addEventListener("click", (ev) => {
       }
       case "number": return send({ type: "chooseNumber", output: { type: "numberDecision", chosenNumber: Number($<HTMLInputElement>("#num").value) } });
       case "color": return send({ type: "chooseColor", output: { type: "colorDecision", chosenColors: { [doEl.dataset.v!]: i.amount } } });
-      case "order": return send({ type: "chooseDamageAssignmentOrder", output: { type: "damageAssignmentOrderDecision", orderedBlockerIds: i.blockerIds } });
       case "assign": {
-        const assignments = [...document.querySelectorAll<HTMLInputElement>("#modal [data-assign]")].map((x) => ({ assigneeId: x.dataset.assign!, damage: Number(x.value) || 0 }));
+        const assignments = [...document.querySelectorAll<HTMLInputElement>("[data-assign]")].map((x) => ({ assigneeId: x.dataset.assign!, damage: Number(x.value) || 0 }));
         const total = assignments.reduce((n, a) => n + a.damage, 0);
         if (total !== i.totalDamage) return toast(`Assign exactly ${i.totalDamage} damage (now ${total}).`);
         return send({ type: "chooseCombatDamageAssignment", output: { type: "combatDamageAssignmentDecision", assignments } });
       }
-      case "reorder": return send({ type: "reorder", output: { type: "reorderDecision", orderedIds: i.items.map((x: any) => x.id) } });
+      case "reorder": return send({ type: "reorder", output: { type: "reorderDecision", orderedIds: ui.scry?.order ?? i.items.map((x: any) => x.id) } });
       case "scry": {
         const s: { order: string[]; bottom: Set<string> } = ui.scry ?? { order: i.cards.map((c: { id: string }) => c.id), bottom: new Set<string>() };
         const top = s.order.filter((id) => !s.bottom.has(id));
@@ -1312,17 +1379,18 @@ document.addEventListener("click", (ev) => {
         const zoneCardIds = zones.map((z) => (z === "libraryTop" ? top : z === "libraryBottom" ? bottom : []));
         return send({ type: "scry", output: { type: "scryDecision", zoneCardIds } });
       }
-      case "reveal": return send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } });
     }
     return;
   }
   const scryEl = t.closest<HTMLElement>("#modal [data-scryid]");
   if (scryEl && ui.scry) {
     const id = scryEl.dataset.scryid!;
+    if (p?.input.type === "reorder") { ui.scry.order = [id, ...ui.scry.order.filter((x) => x !== id)]; return renderModal(); }
     if (!ui.scry.bottom.delete(id)) ui.scry.bottom.add(id);
     return renderModal();
   }
   const pick = t.closest<HTMLElement>("#modal [data-pickid]");
+  if (pick && p?.input.type === "chooseCards" && p.input.max === 1) return send({ type: "chooseCards", output: { type: "chooseCardsDecision", chosenCardIds: [pick.dataset.pickid!] } }); // one card: the click is the choice
   if (pick) { pick.classList.toggle("picked"); pick.querySelector(".card")?.classList.toggle("selected"); return; }
   const stackEl = t.closest<HTMLElement>("[data-stack]");
   if (stackEl && p?.input.type === "chooseBoardTargets") return toggleTarget(stackEl.dataset.stack!);
@@ -1440,7 +1508,7 @@ function preloadImages() {
     ...planeImages(run() && !run()!.result ? planeOf(run()!) : PLANES[0]),
     ...PLANES.map((p) => p.art),
     ...CHARACTERS.flatMap((ch) => [{ name: ch.portrait.name, set: ch.portrait.set },
-      ...ch.signature.map(([name]) => ({ name, set: setOf(name) }))]),
+      ...startingCards(ch).map(([name]) => ({ name, set: setOf(name) }))]),
   ];
   preloadCards(cards).then(() => { if (ui.screen === "select") renderSelect(); if (ui.screen === "run") runScreen.render(); }).catch(() => {});
 }

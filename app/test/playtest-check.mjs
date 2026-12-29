@@ -57,7 +57,7 @@ try {
   const st = () => evalJs(`(() => { const d = window.__rw.duel, v = d.view; if (!v) return null; return { life: d.me.life, set: d.lifeIsSet(d.me.id), over: v.gameOver, turn: v.turn, step: v.step, mine: v.activePlayerId === d.me.id, stack: v.stack.length, prompt: d.prompt?.input.type ?? null, hand: d.zone(d.me.id, "hand")?.count, seatPlay: d.prompt?.input.type === "chooseAction" && d.prompt.input.actions.some(a => a.type === "activateAbility" && d.zone(d.me.id, "command")?.cards.some(c => c.id === a.cardId && /Seat of/.test(c.identity.name))) }; })()`);
   const log = () => evalJs('document.querySelector("#log").innerText');
   const toFight = `(r) => { r.queue = []; r.result = null; r.life = 9; }`;
-  const go = async () => { await click('[data-run="fight"]'); return until('window.__rw.duel.prompt?.input.type === "mulligan"', 40000); };
+  const go = async () => { await click('[data-run="fight"]'); const ok = await until('window.__rw.duel.prompt?.input.type === "mulligan"', 40000); await sleep(600); return ok; }; // new buttons ignore clicks for 0.45 s
   /** Let the duel bot play until the expression holds. */
   const playUntil = async (e, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) { if (await evalJs(e).catch(() => false)) return true; await evalJs(STEP).catch(() => {}); } return false; };
 
@@ -109,9 +109,9 @@ try {
   await until("!!window.__rw.duel.view && !window.__rw.duel.view.gameOver", 3000);
   const life = (await st()).life;
   await click("#winBtn");
-  check(await until('/Victory/.test(document.querySelector("#modal").innerText)', 6000), "Win duel: the victory window opens");
-  await shot("won");
-  await click('#modal [data-do="toRun"]'); await sleep(300);
+  check(await until('/Victory/.test(document.querySelector(".promptbar").innerText)', 6000), "Win duel: the victory is told in the action box");
+  await shot("won"); await sleep(600);
+  await click('.promptbar [data-do="toRun"]'); await sleep(300);
   s = await evalJs("(() => { const r = window.__rw.run(); return { screen: document.body.dataset.screen, q: r.queue.map(x => x.kind), life: r.life, fights: r.stats.fights, fight: !!r.fight, result: r.result ?? null }; })()");
   check(s.screen === "run" && s.fights === 1 && s.q[0] === "pack" && s.life === Math.min(20, life + 6) && !s.result, `the rewards follow, with life ${life} healed by 6 (${JSON.stringify(s)})`);
 

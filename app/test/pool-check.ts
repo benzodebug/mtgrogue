@@ -14,7 +14,7 @@ const only = process.argv[2];
 let bad = 0;
 for (const ch of CHARACTERS.filter((c) => !only || c.id === only)) {
   const pool = poolOf(ch);
-  const basic = BASICS.find((b) => b.color === ch.color)!.name;
+  const basic = BASICS.find((b) => b.color === ch.color[0])!.name;
   const deck = { name: ch.name + " pool", cards: [...[...pool].map(([name, n]) => ({ name, count: Math.min(4, n), setCode: setOf(name) })), { name: basic, count: 12, setCode: "LEA" }] };
   const size = deck.cards.reduce((a, c) => a + c.count, 0);
   const result = await new Promise<string>(async (resolve) => {

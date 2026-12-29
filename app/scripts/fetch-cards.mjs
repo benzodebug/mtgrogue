@@ -59,12 +59,15 @@ for (const set of extrasOnly ? [] : add ?? SETS) {
   }
   console.log(`${set}: ${n} new cards`);
 }
-const own = [...new Set(Object.values(OWN_CARDS).flatMap((o) => [...o.signature.map(([n]) => n), ...o.pack]))].filter((n) => !byName.has(n));
+const own = [...new Set(Object.values(OWN_CARDS).flatMap((o) => [...o.signature, ...(o.lands ?? [])].map(([n]) => n).concat(o.pack)))].filter((n) => !byName.has(n));
 const missing = new Set(own);
 for (let i = 0; i < own.length; i += 12) {
-  const q = `(${own.slice(i, i + 12).map((n) => `!"${n}"`).join(" or ")}) game:paper -is:digital -is:promo -is:funny (st:core or st:expansion) prefer:oldest`;
+  const q = `(${own.slice(i, i + 12).map((n) => `!"${n}"`).join(" or ")}) game:paper -is:digital -is:promo -is:funny (st:core or st:expansion or st:commander or st:draft_innovation or st:masters or st:planechase or st:starter) prefer:oldest`;
   const page = await (await get(`https://api.scryfall.com/cards/search?q=${encodeURIComponent(q)}&unique=cards`)).json();
-  for (const c of page.data) if (missing.delete(c.name)) byName.set(c.name, entryOf(c, c, c.name, c.set));
+  for (const c of page.data) {
+    const f = c.card_faces?.[0] && !c.oracle_text ? c.card_faces[0] : c, name = c.card_faces && c.layout !== "split" ? c.card_faces[0].name : c.name;
+    if (missing.delete(name)) byName.set(name, entryOf(c, f, name, c.set));
+  }
 }
 console.log(`the characters' own cards: ${own.length - missing.size} new${missing.size ? ", NOT FOUND: " + [...missing].join(", ") : ""}`);
 const cards = [...byName.values()].sort((a, b) => a.name.localeCompare(b.name));

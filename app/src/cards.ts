@@ -129,10 +129,11 @@ export const copiesLeft = (pool: CardCounts, deck: CardCounts, name: string) =>
   isBasic(name) ? Infinity : Math.max(0, Math.min(pool.get(name) ?? 0, MAX_COPIES) - (deck.get(name) ?? 0));
 
 /**
- * A playable deck out of the cards you own: 60 % spells of the character's colour (and colourless ones), the best cards
+ * A playable deck out of the cards you own: 60 % spells of the character's one or two colours (and colourless ones), the best cards
  * first but with enough creatures and not too many expensive ones, plus basic lands. Signature cards always go in.
  * The character's own cards (`own`, ownpacks.ts) are hand-picked, so they go before others of about the same strength.
- * When the colour runs short it borrows from the second colour with the best cards.
+ * When the colours run short it borrows from the next colour with the best cards. Dual lands of the character's colours
+ * take the place of basics.
  */
 export function suggestDeck(pool: CardCounts, minDeck: number, color: string, signature: [string, number][] = [], own: string[] = []): CardCounts {
   const want = Math.round(minDeck * 0.6), deck: CardCounts = new Map();
@@ -164,10 +165,14 @@ export function suggestDeck(pool: CardCounts, minDeck: number, color: string, si
       put(cands.reduce((a, b) => (score(b) > score(a) ? b : a)));
     }
   };
-  fill([color]);
+  fill([...color]);
   if (n < want) {
     const worth = (x: string) => [...pool].reduce((a, [name, k]) => a + (cardInfo(name)?.colors.join() === x ? k * powerOf(name) : 0), 0);
-    fill([color, [...COLORS].filter((x) => x !== color).sort((a, b) => worth(b) - worth(a))[0]]);
+    fill([...color, [...COLORS].filter((x) => !color.includes(x)).sort((a, b) => worth(b) - worth(a))[0]]);
+  }
+  if (color.length > 1) for (const [name, k] of pool) {
+    const makes = isLandCard(name) && !isBasic(name) ? BASICS.filter((b) => cardInfo(name)!.type.includes(b.name)) : [];
+    if (makes.length > 1 && makes.every((b) => color.includes(b.color))) deck.set(name, Math.min(k, MAX_COPIES));
   }
   for (const [name, k] of suggestLands(deck, minDeck, color)) if (k) deck.set(name, k);
   return deck;
@@ -213,7 +218,7 @@ export function suggestLands(deck: CardCounts, minDeck: number, fallbackColor: s
   const otherLands = [...deck].filter(([n]) => isLandCard(n) && !isBasic(n)).reduce((a, [, c]) => a + c, 0);
   const want = Math.max(Math.round((nonLand * 0.4) / 0.6), minDeck - nonLand) - otherLands;
   const pipTotal = Object.values(s.pips).reduce((a, b) => a + b, 0);
-  const shares = BASICS.map((b) => ({ name: b.name, w: pipTotal ? s.pips[b.color] / pipTotal : b.color === fallbackColor ? 1 : 0 }));
+  const shares = BASICS.map((b) => ({ name: b.name, w: pipTotal ? s.pips[b.color] / pipTotal : fallbackColor.includes(b.color) ? 1 / fallbackColor.length : 0 }));
   // largest remainder, and every colour you cast gets at least one land
   const out = new Map(shares.map((x) => [x.name, Math.floor(x.w * Math.max(0, want))]));
   for (const x of shares) if (x.w > 0 && !out.get(x.name) && want > 0) out.set(x.name, 1);

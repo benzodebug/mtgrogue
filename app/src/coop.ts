@@ -5,7 +5,7 @@
 import { createForgeEngine, type ForgeEngine } from "@manabrew/forge-wasm";
 import { createSeat, noteSeatMessage, readSeatMessage } from "@manabrew/forge-wasm/seat";
 import type { DirectiveInput, PromptOutput } from "@manabrew/protocol";
-import { CHARACTERS, type Character } from "./characters.ts";
+import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import { suggestDeck, type CardCounts } from "./cards.ts";
 import { toForgeDeck, type Decklist } from "./decks.ts";
 import { PLANES, enemyById } from "./planes/index.ts";
@@ -47,7 +47,7 @@ class WindowLink implements Link {
 
 /** A deck from freshly opened packs, built the way the game suggests decks in a run. */
 export function coopDeck(ch: Character): Decklist {
-  const pool: CardCounts = new Map(ch.signature);
+  const pool: CardCounts = new Map(startingCards(ch));
   for (const p of startingPacks(ch, PLANES[0], Math.random)) for (const n of p.cards) pool.set(n, (pool.get(n) ?? 0) + 1);
   return toDecklist(`${ch.name}'s deck`, suggestDeck(pool, DECK_RULES.minDeck, ch.color, ch.signature, ch.pack.cards));
 }

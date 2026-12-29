@@ -55,11 +55,14 @@ try {
   await shot("select");
   for (const [w, h] of [[1920, 950], [1500, 855], [1366, 650], [1280, 720], [800, 900], [390, 800]]) {
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(250);
-    const r = await js(`(() => { const b = document.querySelector('[data-do="begin"]').getBoundingClientRect(), i = document.querySelector(".hero-info"); return { bottom: Math.round(b.bottom), edge: Math.round(document.querySelector(".legal").getBoundingClientRect().top), wide: i.scrollWidth - i.clientWidth, page: document.querySelector("#select").scrollWidth - document.querySelector("#select").clientWidth }; })()`);
+    // every character's page, the tallest one counts
+    const r = await js(`(async () => { let worst = null; for (const id of [...document.querySelectorAll(".slot")].map((s) => s.dataset.id)) { document.querySelector('.slot[data-id="' + id + '"]').click(); await new Promise((r) => setTimeout(r, 40)); const one = (() => { const b = document.querySelector('[data-do="begin"]').getBoundingClientRect(), i = document.querySelector(".hero-info"); return { bottom: Math.round(b.bottom), edge: Math.round(document.querySelector(".legal").getBoundingClientRect().top), wide: i.scrollWidth - i.clientWidth, page: document.querySelector("#select").scrollWidth - document.querySelector("#select").clientWidth, id }; })(); if (!worst || one.bottom > worst.bottom || one.wide > 0 || one.page > 0) worst = one; } return worst; })()`);
     check(r.wide <= 0 && r.page <= 0 && (w < 1000 || r.bottom <= r.edge), `select fits ${w}x${h} ${JSON.stringify(r)}`);
     await shot(`select-${w}`);
   }
   await send("Emulation.clearDeviceMetricsOverride"); await sleep(250);
+  for (const id of (process.env.RW_HEROES ?? "").split(",").filter(Boolean)) { await click('.slot[data-id="' + id + '"]'); await until('[...document.querySelectorAll("#select img")].every(i => i.complete)', 8000); await sleep(300); await shot("hero-" + id); }
+  await click('.slot[data-id="' + (process.env.RW_HERO ?? "ajani") + '"]');
   await click('[data-do="begin"]');
   for (let i = 0; i < 5; i++) { await until(`!!document.querySelector('.booster[data-run="openPack"]')`, 8000); await click('.booster[data-run="openPack"]'); await sleep(200); await click('[data-run="skipPack"]'); await sleep(200); await click('[data-run="ackPack"]'); }
   check(await until(`!!document.querySelector('[data-run="ackDeck"]')`, 5000), "five packs opened");
@@ -69,8 +72,8 @@ try {
   await click('[data-db="done"]'); await sleep(500);
   await click('[data-run="fight"]');
   check(await until(`!!window.__rw.duel.prompt && window.__rw.duel.view?.turn <= 1`, 60000), `the first duel starts (${secs()})`);
-  await until(`[...document.querySelectorAll("#modal img")].length >= 7 && [...document.querySelectorAll("#modal img")].every(i => i.complete && i.naturalWidth > 0)`, 15000);
-  check(await js(`[...document.querySelectorAll("#modal img")].filter(i => i.naturalWidth > 0).length >= 7`), "the opening hand has its pictures");
+  await until(`[...document.querySelectorAll("#hand img")].length >= 7 && [...document.querySelectorAll("#hand img")].every(i => i.complete && i.naturalWidth > 0)`, 15000);
+  check(await js(`[...document.querySelectorAll("#hand img")].filter(i => i.naturalWidth > 0).length >= 7`), "the opening hand has its pictures");
   check(await js(`(async () => (await fetch(new URL("sounds/ambient-zendikar.mp3", location.href))).ok)()`), "sounds are there");
   await shot("duel");
   const saved = await js("localStorage.getItem('rw.run2')?.length");

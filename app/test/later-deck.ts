@@ -7,7 +7,7 @@ import * as R from "../src/run.ts";
 
 export function laterRun(ch: Character, seed: number) {
   const r = R.newRun(ch, seed);
-  const own = (n: string) => { const c = cardInfo(n)!; return c.colors.every((x) => x === ch.color); };
+  const own = (n: string) => { const c = cardInfo(n)!; return c.colors.every((x) => ch.color.includes(x)); };
   const best = (xs: string[]) => [...xs].sort((a, b) => Number(own(b)) - Number(own(a)) || powerOf(b) - powerOf(a))[0];
   for (let guard = 0; r.planeNo === 0 && !r.result && guard < 200; guard++) {
     R.settle(r);

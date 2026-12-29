@@ -170,11 +170,12 @@ try {
     else {
       if (uneven.some(Boolean)) bad("a team showed two different life totals");
       if (ends[0].won !== ends[1].won) bad("the pages don't agree who won");
-      await each((p) => p.until(`!!document.querySelector('#modal:not([hidden]) [data-do="coopAgain"]')`, "no window after the duel", 15));
+      await each((p) => p.until(`!!document.querySelector('.promptbar [data-do="coopAgain"]')`, "no window after the duel", 15));
       await each((p) => p.shot("5-over"));
-      console.log("windows:", await Promise.all(both.map((p) => p.text("#modal"))));
+      console.log("windows:", await Promise.all(both.map((p) => p.text(".promptbar"))));
       // again, and the friend gives up for both
-      await each((p) => p.click('#modal [data-do="coopAgain"]'));
+      await sleep(600); // new buttons ignore clicks for 0.45 s
+      await each((p) => p.click('.promptbar [data-do="coopAgain"]'));
       await sleep(800);
       await host.click('[data-do="coopReady"]');
       await sleep(400);
@@ -189,10 +190,11 @@ try {
         const v = await each((p) => p.ev(VIEW));
         console.log(`[${secs()}s] conceded: over ${v.map((x) => x?.over)}, won ${v.map((x) => x?.won)}, turn ${v[0]?.turn}`);
         if (!v.every((x) => x?.over && !x.won)) bad("giving up didn't end the duel for both");
-        await each((p) => p.until(`!!document.querySelector('#modal:not([hidden]) [data-do="coopAgain"]')`, "no window after giving up", 15));
+        await each((p) => p.until(`!!document.querySelector('.promptbar [data-do="coopAgain"]')`, "no window after giving up", 15));
       }
       // once more, and the friend leaves
-      await each((p) => p.click('#modal [data-do="coopAgain"]'));
+      await sleep(600); // new buttons ignore clicks for 0.45 s
+      await each((p) => p.click('.promptbar [data-do="coopAgain"]'));
       await sleep(800);
       await host.click('[data-do="coopReady"]');
       await sleep(400);

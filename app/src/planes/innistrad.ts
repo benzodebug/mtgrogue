@@ -277,7 +277,7 @@ const BOSSES: Enemy[] = [
   enemy({
     id: "griselbrand", name: "Griselbrand", title: "Boss · the demon lord unbound", tier: "boss", archetype: "Demons and reanimation",
     blurb: "A few servants, then demons, and Unburial Rites to bring them back. At 10 life his pact begins its second phase: a card, and a creature back from the grave.",
-    portrait: { name: "Griselbrand", set: "AVR" }, colors: "B", difficulty: 5, life: 15, reward: BOSS, signature: DEMONLORD_PACT, environment: "cathedral",
+    portrait: { name: "Griselbrand", set: "AVR" }, colors: "B", difficulty: 5, life: 14, reward: BOSS, signature: DEMONLORD_PACT, environment: "cathedral",
     deck: deck("Griselbrand's Pact", [["Swamp", 16], ["Walking Corpse", 2], ["Typhoid Rats", 1], ["Butcher Ghoul", 1], ["Village Cannibals", 2], ["Brain Weevil", 1], ["Rotting Fensnake", 1],
       ["Demonic Taskmaster", 1], ["Searchlight Geist", 1], ["Griselbrand", 1], ["Dead Weight", 1], ["Tragic Slip", 1], ["Unburial Rites", 1]]),
   }),

@@ -73,6 +73,12 @@ try {
     console.log(`  ${ev.padEnd(20)} ${s.title}: ${s.choices.join(" | ")}`);
     if (!s.title || !s.art) bad(`${ev}: ${s.title ? "no picture" : "didn't open"}`);
     if (s.low > 950) bad(`${ev}: the choices end at ${s.low}px, below the screen`);
+    for (const [w, h] of [[1900, 946], [1500, 855], [1280, 720], [1366, 650]]) {
+      await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(60);
+      const { low } = await look(); if (low > h) bad(`${ev}: the choices end at ${low}px at ${w}x${h}`);
+      if (h === 720 && ev === "masquerade") await shot("event-masquerade-720");
+    }
+    await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
     if (["sealed_crypt", "masquerade", "devils_dice", "floating_ruin", "brood_nest", "zulaport_race"].includes(ev)) await shot(`event-${ev}`);
   }
   // the crypt, all the way down

@@ -3,7 +3,7 @@
 //  - one booster of a set from Magic's first years (mixed colours, at least three cards in the character's colour);
 //  - the first plane's normal booster, the one a won fight gives (rewards.ts openPack).
 // The packs are made when the run begins (seeded, so a saved run is the same run) and opened on the run screen.
-import type { Character } from "./characters.ts";
+import { startingCards, type Character } from "./characters.ts";
 import type { Plane } from "./planes/types.ts";
 import { allCards, cardInfo, isBasic, isHoser, isPlayable, majorType, powerOf, type CardCounts } from "./cards.ts";
 import { bandSets } from "./progression.ts";
@@ -37,7 +37,7 @@ const usable = (n: string) => { const c = cardInfo(n)!; return !isBasic(n) && is
 
 function fill(slots: Slot[], pool: string[], color: string, weight: (n: string) => number, have: CardCounts, rnd: Rnd): string[] {
   const out: string[] = [];
-  const own = (n: string) => { const c = cardInfo(n)!.colors; return c.length === 1 && c[0] === color; };
+  const own = (n: string) => { const c = cardInfo(n)!.colors; return c.length > 0 && c.every((x) => color.includes(x)); };
   for (const s of slots) {
     const free = pool.filter((n) => !out.includes(n) && (have.get(n) ?? 0) < 4 && (!s.own || own(n)));
     const fits = (n: string, strict: boolean) => {
@@ -60,7 +60,7 @@ function fill(slots: Slot[], pool: string[], color: string, weight: (n: string) 
 
 /** The five boosters of a new run. */
 export function startingPacks(ch: Character, plane: Plane, rnd: Rnd): StartPack[] {
-  const signature: CardCounts = new Map(ch.signature), have: CardCounts = new Map(ch.signature);
+  const signature: CardCounts = new Map(ch.signature), have: CardCounts = new Map(startingCards(ch));
   const era = new Set(bandSets(1));
   const pool = allCards().filter((c) => era.has(c.set) && usable(c.name));
   // stronger cards a little more often, the Power Nine very rarely, cards that only hurt one colour hardly ever
