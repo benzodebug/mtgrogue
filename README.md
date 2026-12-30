@@ -2,14 +2,18 @@
 
 A free, fan-made roguelike that plays real Magic: The Gathering duels in your browser.
 
-**Play it: https://benzodebug.github.io/mtgrogue/**
+**Play it: https://mtgrogue.vercel.app/** (or https://benzodebug.github.io/mtgrogue/)
 
-Pick one of five planeswalkers, open your starting packs, build a deck and cross the multiverse. Two planes are open so
-far: Innistrad and Zendikar. Each has its own enemies, events, shop, relics and boss.
+Pick one of 15 characters, open your starting packs, build a deck and cross the multiverse. A run leads over three planes, and
+in every act you choose between two: Innistrad or Theros, Zendikar or Ixalan, Ravnica or New Phyrexia. Each has its own
+enemies, events, shop, relics and boss.
+
+**With a friend:** send an invite link and play a whole run together as a Two-Headed Giant team, with one shared life total.
+Each of you has your own character, deck and relics. This part is new and not balanced yet.
 
 - Best in a current desktop Chrome, Edge or Firefox.
 - The first visit downloads the rules engine, which takes a while on a slow connection.
-- Your run is saved in your browser, on your computer only.
+- Your run is saved in your browser, for the address you play on: the two addresses above don't share saves.
 
 ## Run it on your own computer
 
