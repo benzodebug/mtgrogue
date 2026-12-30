@@ -2,7 +2,8 @@
 // (WebRTC). Where a network doesn't allow that, everything goes through the meeting point instead: slower, but it plays.
 // Whatever happens to the line, no message is lost or doubled: they are numbered, and sent again until the other side has them.
 // The friend knocks, the host answers. When the line drops, the friend knocks again and the game goes on; a friend who reloads
-// the page is a new page of the same person: the numbering starts over and coop.ts puts them back at the table.
+// the page is a new page of the same person: the numbering starts over and coop.ts puts them back at the table. The same goes for
+// a host who reloads: the friend keeps knocking until the new page answers.
 import type { Link, Msg } from "./coop.ts";
 
 export type LineState = "waiting" | "direct" | "relay" | "away";
@@ -22,7 +23,8 @@ type Letter =
   | { k: "offer" | "answer"; f: string; to: string; n: number; sdp: string }
   | { k: "relay" | "full"; f: string; to: string; n: number }
   | { k: "data"; f: string; to: string; b: string }
-  | { k: "bye"; f: string; why?: string };
+  /** soon: the page closed, and may well come back (a reload). */
+  | { k: "bye"; f: string; why?: string; soon?: boolean };
 /** a: the last message received; q: messages with their numbers. */
 interface Packet { a: number; q: [number, Msg][] }
 
@@ -36,6 +38,8 @@ const fromText = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0))
 export class OnlineLink implements Link {
   readonly resumes = true;
   onMessage: (m: Msg) => void = () => {};
+  /** Friend: the host's page is a new one, which knows nothing of what was said before. */
+  onNewHost: () => void = () => {};
   state: LineState = "waiting";
   /** What to tell the player when nothing happens. */
   trouble: string | null = null;
@@ -78,14 +82,14 @@ export class OnlineLink implements Link {
   }
 
   send(m: Msg) { this.out.push([this.next++, m]); void this.flush(); }
-  close() {
+  close(soon = false) {
     if (this.closed) return;
-    this.goodbye();
+    this.goodbye(soon);
     this.end();
   }
   /** The page is going away: said in one breath, both ways, as nothing can be waited for. */
-  goodbye(why?: string) {
-    const letter: Letter = { k: "bye", f: this.id, why };
+  goodbye(soon = false) {
+    const letter: Letter = { k: "bye", f: this.id, soon };
     try { if (this.dc?.readyState === "open") this.dc.send(JSON.stringify(letter)); } catch { /* the line is gone */ }
     if (this.role === "host" && !this.peer) return;
     navigator.sendBeacon(roomUrl(), JSON.stringify({ op: "send", code: this.code, to: this.box(this.role === "host" ? this.peer : null), data: [JSON.stringify(letter)] }));
@@ -155,7 +159,12 @@ export class OnlineLink implements Link {
   }
 
   private async open(l: Letter) {
-    if (l.k === "bye") return void (l.f === this.peer && this.parted(l.why));
+    if (l.k === "bye") {
+      if (l.f !== this.peer) return;
+      if (!l.soon) return this.parted(l.why);
+      this.hangUp();
+      return this.onMessage({ t: "gone" });
+    }
     if (l.k === "knock") {
       if (this.role !== "host") return;
       if (l.f !== this.peer) {
@@ -178,7 +187,11 @@ export class OnlineLink implements Link {
     }
     if (l.n !== this.n) return;
     if (l.k === "full") { this.end(); return this.set("waiting", "This table is already taken by somebody else."); }
-    if (this.role === "guest") this.peer = l.f;
+    if (this.role === "guest" && this.peer !== l.f) {
+      const again = !!this.peer;
+      this.peer = l.f;
+      if (again) { this.out = []; this.next = 1; this.sentTo = this.got = 0; this.onNewHost(); }
+    }
     if (l.k === "relay") return this.up("relay");
     if (l.k === "answer" && this.pc?.signalingState === "have-local-offer") return this.pc.setRemoteDescription({ type: "answer", sdp: l.sdp });
     if (l.k === "offer" && !this.offer) {

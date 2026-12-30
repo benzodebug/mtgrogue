@@ -32,6 +32,7 @@ export interface Character {
 
 export const AJANI_STARTER: Decklist = { ...WHITE_TEST_DECK, name: "Ajani's Pride" };
 
+export const characterById = (id: string) => CHARACTERS.find((c) => c.id === id);
 export const CHARACTERS: Character[] = [
   {
     id: "ajani", name: "Ajani", color: "W", colorName: "White",

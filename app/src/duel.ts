@@ -91,13 +91,15 @@ export class Duel {
 
   async boot() {
     const t0 = performance.now();
-    this.engine = await createForgeEngine({
+    const engine = await createForgeEngine({
       onState: (state) => this.receiveState(state.gameView),
       onPrompt: (prompt) => this.receivePrompt(prompt),
       onDisplay: (event) => this.handleDisplay(event),
       onError: (error) => this.events.onError((error as any)?.message ?? String(error)),
     });
     this.timings.engineReadyMs = performance.now() - t0;
+    if (this.coop) engine.dispose(); // a duel with a friend began meanwhile, with an engine of its own: this one mustn't take its place
+    else this.engine = engine;
   }
 
   private receiveState(v: GameViewDto) {
@@ -207,6 +209,7 @@ export class Duel {
   healToFull(): string | null {
     const to = this.loadouts?.me.healTo, me = this.me;
     if (!this.view || this.view.gameOver || !me) return null;
+    if (this.coop) return "With a friend, healing works between duels.";
     if (!to) return "Healing works from the next duel on (playtest buttons were off when this one started).";
     if (this.lifeIsSet(me.id) && me.life >= to) return "You're already at full life.";
     if (this.heal) return null;
@@ -353,7 +356,8 @@ export class Duel {
     if (this.coop) next = { ...next, players: next.players.map((p) => (p.isHuman ? { ...p, name: "You" } : p)) };
     this.view = next;
     const setBefore = new Set(this.lifeSet);
-    for (const p of next.players) if (!this.lifeSet.has(p.id) && p.life === this.startingLife(p.id)) this.lifeSet.add(p.id);
+    // (a friend who comes back in the middle of a duel never sees the starting number: by turn 2 it's in place)
+    for (const p of next.players) if (!this.lifeSet.has(p.id) && (p.life === this.startingLife(p.id) || (this.coop && next.turn > 1))) this.lifeSet.add(p.id);
     const entries = prev ? diffViews(prev, next, setBefore, this.coop ? (id) => this.isFriend(id) : undefined) : [];
     const pace = prev ? paceFor(prev, next, this.myTurn) : { ms: 0, aiStep: false };
     let pause = pace.ms * this.speed;

@@ -25,7 +25,8 @@ import { sfx, soundState, setVolume, setMuted, setAmbientOn, playAmbient } from 
 import { motion, setMotion, type Motion } from "./motion.ts";
 import { playtest, setPlaytest } from "./playtest.ts";
 import { nextTap } from "./autopay.ts";
-import { Coop, TEAM_LIFE } from "./coop.ts";
+import { Coop, keptRun } from "./coop.ts";
+import { TEAM_LIFE } from "./cooprun.ts";
 import type { Plane } from "./planes/types.ts";
 
 /** One sound per kind of event in a snapshot (a board wipe is one crash, not ten). */
@@ -121,17 +122,18 @@ const sameRoom = (text: string, all: string[]) => `<span class="same"><span>${es
 function planeChoice(ch: Character) {
   const planes = planesOfAct(1).map((x) => {
     const a = artCrop(x.art.name, x.art.set);
-    return `<button class="boss-opt" data-do="startPlane" data-id="${x.id}">${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b><p>${esc(x.description)}</p><small>${esc(x.modifier.text)}</small></button>`;
+    const mine = coop?.me.plane === x.id, theirs = coop?.friend?.plane === x.id;
+    return `<button class="boss-opt ${mine ? "mine" : ""} ${theirs ? "theirs" : ""}" data-do="startPlane" data-id="${x.id}">${coop && (mine || theirs) ? `<em class="votes">${mine ? "Your choice" : ""}${mine && theirs ? " · " : ""}${theirs ? "Your friend's choice" : ""}</em>` : ""}${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b><p>${esc(x.description)}</p><small>${esc(x.modifier.text)}</small></button>`;
   }).join("");
   const art = artCrop(ch.portrait.name, ch.portrait.set);
   return `<div class="first-plane"><div class="fp-who">${art ? `<img src="${esc(art)}" alt="">` : ""}<span>${esc(ch.name)}</span></div>
-    <h1>Where do you begin?</h1><p class="fp-text">Choose the first of your three planes. One of your packs comes from there.</p>
+    <h1>Where do you begin?</h1><p class="fp-text">${coop ? "Choose the first of your three planes together: the run begins when you both pick the same one." : "Choose the first of your three planes. One of your packs comes from there."}</p>
     <div class="boss-opts plane-opts">${planes}</div>
     <button class="btn big" data-do="backToSelect">Back</button></div>`;
 }
 function renderSelect() {
   const el = $("#select");
-  if (ui.choosingPlane && !coop) { el.innerHTML = planeChoice(CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0]); return; }
+  if (coop ? coop.choosingPlane : ui.choosingPlane) { el.innerHTML = planeChoice(CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0]); return; }
   const ch = CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0];
   const slots = CHARACTERS.map((c) => {
     const art = artCrop(c.portrait.name, c.portrait.set);
@@ -150,6 +152,10 @@ function renderSelect() {
   }).join("");
   const ready = duel.timings.engineReadyMs != null;
   const openRun = run() && !run()!.result ? run()! : null;
+  const together = (["host", "guest"] as const).map((role) => {
+    const k = coop ? null : keptRun(role), names = [k?.saved.run, k?.saved.friend].flatMap((r) => CHARACTERS.find((c) => c.id === r?.charId)?.name ?? []);
+    return k && !k.saved.run.result ? `<button class="btn" data-do="coopContinue" data-id="${role}" title="${esc(planeOf(k.saved.run).name)}, step ${k.saved.run.step + 1}">Continue with your friend: ${esc(names.join(" & "))}</button>` : "";
+  }).join("");
   el.innerHTML = `
     <div class="sel-head"><h1>Roguewalker</h1><p>Choose your character</p></div>
     <div class="slots">${slots}</div>
@@ -165,10 +171,9 @@ function renderSelect() {
         ${relic ? `<div class="relic-card"><div class="medal">${esc(relic.glyph)}${relicPic(relic.id)}</div><div><span class="tag">Starter relic</span><b>${esc(relic.name)}</b><p>${sameRoom(relic.text, CHARACTERS.map((c) => c.starterRelic?.text ?? ""))}</p></div></div>` : ""}
         <div class="signature"><span class="tag">Signature cards <small>(always yours)</small></span><div class="sig-cards" style="--n:${Math.max(...CHARACTERS.map((c) => startingCards(c).length))}">${signature}</div>
           <p class="hint">${sameRoom(packNote(ch), CHARACTERS.map(packNote))}</p></div>
-        ${coop ? lobbyHtml() : `<div class="sel-buttons">
-          ${openRun ? `<button class="btn big" data-do="continueRun">Continue ${esc(CHARACTERS.find((c) => c.id === openRun.charId)?.name ?? "")}'s run</button>` : ""}
+        ${coop ? lobbyHtml() : `${openRun || together ? `<div class="sel-continue">${openRun ? `<button class="btn" data-do="continueRun">Continue ${esc(CHARACTERS.find((c) => c.id === openRun.charId)?.name ?? "")}'s run</button>` : ""}${together}</div>` : ""}<div class="sel-buttons">
           <button class="btn primary big" data-do="begin" ${ch.playable ? "" : "disabled"}>${ready ? "Begin run" : "Begin run (loading the rules engine…)"}</button>
-          <button class="btn big" data-do="coopHost" title="One duel, two against two: you send a friend a link and play on one board with shared life">With a friend</button>
+          <button class="btn big" data-do="coopHost" title="A whole run for two: you send a friend a link, each of you builds a deck, and you fight side by side with shared life">With a friend</button>
         </div>`}
       </div>
     </div>`;
@@ -663,7 +668,7 @@ function renderStatus() {
   $("#status").textContent = parts.join(" · ");
   $<HTMLButtonElement>("#newGameBtn").disabled = t.engineReadyMs == null;
   const over = !duel.view || duel.view.gameOver;
-  for (const id of ["#concedeBtn", "#winBtn"]) $<HTMLButtonElement>(id).disabled = over || (id === "#winBtn" && !!duel.coop);
+  for (const id of ["#concedeBtn", "#winBtn"]) $<HTMLButtonElement>(id).disabled = over;
 }
 
 function plate(p: GameViewDto["players"][number], side: "me" | "them") {
@@ -1031,8 +1036,9 @@ function resultBar(v: GameViewDto): string {
       : `You beat ${foe} with ${life} life left.${r.life === life ? " You carry on with that." : ` You carry on at ${r.life}.`}`;
     buttons = `<button class="btn primary" data-do="toRun">Continue</button>`;
   } else if (duel.coop) {
-    text = win ? `You won together, with ${life} life left.` : "Your enemies won this one.";
-    buttons = `${coop?.lost ? "" : `<button class="btn primary" data-do="coopAgain">Play again together</button>`}<button class="btn" data-do="menu">Main menu</button>`;
+    const told = !coop?.run?.fight; // the host's page has put the result into the run
+    text = !win ? "Your enemies won. The run is over." : coopFoe?.tier === "boss" ? "You won together! Your life is back to full." : `You won together, with ${life} life left.`;
+    buttons = told ? `<button class="btn primary" data-do="toRun">Continue</button>` : `<button class="btn" disabled>${coop?.away ? "Waiting for your friend's connection…" : "One moment…"}</button>`;
   } else {
     text = win ? "You beat the AI." : v.winnerId ? "The AI won this one." : "Nobody won.";
     buttons = `<button class="btn primary" data-do="new">Play again</button><button class="btn" data-do="menu">Main menu</button>`;
@@ -1341,36 +1347,74 @@ let coop: Coop | null = null;
 let coopFoe: Enemy | null = null;
 function openCoop(role: "host" | "guest", code: string) {
   coop = new Coop(role, code, ui.picked, {
-    lobby: () => { showLine(); if (ui.screen === "select") renderSelect(); else if (duel.coop) render(); },
+    lobby: () => {
+      showLine();
+      if (ui.screen === "select") renderSelect();
+      else if (!coop!.run) { if (duel.coop) duel.endCoop(); showSelect(); }
+      else if (ui.screen === "run") runScreen.partner();
+      else if (duel.coop) render();
+    },
+    turned: (t) => {
+      const r = coop!.run!;
+      if (t?.k === "begin") ui.seenCollection = new Set(collectionOf(r).keys());
+      if (t?.k === "begin" || t?.k === "plane") void preloadCards([...planeImages(planeOf(r)), ...r.queue.flatMap((p) => (p.kind === "startPack" ? [p.wrap.art] : [])), ...[...collectionOf(r).keys()].map((name) => ({ name, set: setOf(name) }))]).then(() => { if (ui.screen === "run") runScreen.render(); }).catch(() => {});
+      if (ui.screen === "duel" && duel.coop) {
+        if (t?.k !== "end" || duel.view?.gameOver) return render(); // the board stays until "Continue"
+        endTable();
+      }
+      if (ui.screen !== "deck" || r.result) showRun();
+    },
+    partner: () => { if (ui.screen === "run") runScreen.partner(); },
+    back: (why) => {
+      if (ui.screen !== "duel" || !duel.coop || duel.view?.gameOver) return;
+      endTable();
+      showRun();
+      toast(why);
+    },
+    win: () => winTogether(),
     start: (seats, foes) => {
       ui.opponent = null;
-      ui.character = CHARACTERS.find((c) => c.id === coop!.me.charId) ?? null;
+      ui.character = CHARACTERS.find((c) => c.id === coop!.run!.charId) ?? null;
       clearTable();
       duel.startCoop(seats);
       coopFoe = foes[0];
       ui.screen = "duel";
       document.body.dataset.screen = "duel";
       document.body.classList.remove("in-run");
-      setBackdrop(PLANES[0], coopFoe);
+      setBackdrop(planeById(coopFoe.planeId)!, coopFoe);
       showVersus(`${seats[2].name} & ${seats[3].name}`, seats[2].life, seats[0].life, `${seats[0].name} & ${seats[1].name}`, seats[2].art);
-      void preloadCards([...seats.map((s) => s.art), ...[...foes.map((e) => e.deck), coop!.me.deck, coop!.friend?.deck].flatMap((d) => d?.cards.map((c) => ({ name: c.name, set: c.setCode })) ?? [])]).catch(() => {});
+      void preloadCards([...seats.map((s) => s.art), ...foes.flatMap((e) => e.deck.cards.map((c) => ({ name: c.name, set: c.setCode }))), ...[coop!.run, coop!.mate].flatMap((r) => r?.deck.map(([name]) => ({ name, set: setOf(name) })) ?? [])]).catch(() => {});
       render();
     },
     engine: (engine) => { duel.engine = engine; },
     message: (m) => duel.coopMessage(m),
     error: (text) => { closeVersus?.(); toast(text); },
   });
-  renderSelect();
+  // a reload leads back to the same table
+  if (role === "host") sessionStorage.setItem(TABLE, code); else history.replaceState(null, "", "?with=" + code);
+  if (coop.run) showRun(); else renderSelect();
 }
+const TABLE = "rw.table";
+/** Clears the board of a duel with a friend. */
+function endTable() {
+  closeVersus?.();
+  duel.endCoop();
+  coop?.leaveTable();
+  $("#modal").hidden = true;
+  showLine();
+}
+/** Playtest: the duel is won, on both pages. */
+function winTogether() { if (coop?.winDuel()) duel.winNow(); }
 /** In a duel: a small note while the friend's connection is down. The board stays as it is. */
 function showLine() {
   const el = $("#line"), away = !!coop?.away && !!duel.coop && !duel.view?.gameOver;
   el.hidden = !away;
-  if (away) el.textContent = coop!.role === "host" ? "Your friend's connection dropped. The duel waits for them…" : "The connection dropped. Reconnecting…";
+  if (away) el.textContent = coop!.role === "host" ? coop!.gone ? "Your friend left the table. The duel waits for them…" : "Your friend's connection dropped. The duel waits for them…" : "The connection dropped. Reconnecting…";
 }
 function leaveCoop() {
   coop?.close();
   coop = null;
+  sessionStorage.removeItem(TABLE);
   showLine();
   if (location.search) history.replaceState(null, "", location.pathname);
   if (duel.coop) duel.endCoop();
@@ -1384,16 +1428,16 @@ function lobbyHtml() {
     : `Your friend is here${them ? ` and ${c.friend.ready ? "ready as" : "looking at"} ${esc(them.name)}` : ""}.`;
   return `<div class="lobby"><span class="tag">Two-Headed Giant · you share your turns and ${TEAM_LIFE} life</span>
     ${c.role === "host" && !c.friend && c.line !== "away" ? `<p>Send this link to your friend and keep this page open:</p><div class="invite"><input readonly value="${esc(c.inviteUrl)}" aria-label="Invite link"><button class="btn" data-do="coopCopy">Copy</button></div>` : ""}
-    <p class="hint">${status} ${c.starting ? "The duel is starting…" : "Choose your character above. Your deck is built from five fresh packs."}</p>
+    <p class="hint">${status} ${c.me.ready ? "The run begins when you're both ready." : "Choose your character above. Each of you opens packs, builds a deck and gets rewards of your own; the path, the duels and your life are shared."}</p>
     <div class="sel-buttons"><button class="btn big" data-do="coopLeave">Leave</button>
-      <button class="btn primary big" data-do="coopReady" ${c.friend && !c.lost && !c.starting ? "" : "disabled"}>${c.me.ready ? "Not ready" : "Ready"}</button></div></div>`;
+      <button class="btn primary big" data-do="coopReady" ${c.friend && !c.lost ? "" : "disabled"}>${c.me.ready ? "Not ready" : "Ready"}</button></div></div>`;
 }
 
 /** The place's picture was still on its way when the duel began. */
 function lateBackdrop() {
   const b = $("#board");
   if (!b.dataset.env || b.classList.contains("has-env")) return;
-  if (duel.coop) setBackdrop(PLANES[0], coopFoe); else if (run()?.fight) setBackdrop(planeOf(run()!), ui.opponent);
+  if (duel.coop && coopFoe) setBackdrop(planeById(coopFoe.planeId)!, coopFoe); else if (run()?.fight) setBackdrop(planeOf(run()!), ui.opponent);
 }
 /** The duel's surroundings: the enemy's place on its plane (data: Plane.environments, Enemy.environment). */
 function setBackdrop(p: Plane | null, foe: Enemy | null) {
@@ -1414,24 +1458,48 @@ function setBackdrop(p: Plane | null, foe: Enemy | null) {
 /** A run duel that ended goes into the run once: life carried over, the reward, or the end of the run. */
 function scoreDuel() {
   const v = duel.view, r = run();
+  if (duel.coop) {
+    // the host's page decides, for both
+    if (!v?.gameOver || ui.duelScored || coop?.role !== "host") return;
+    ui.duelScored = true;
+    return coop.duelOver(duel.won, duel.me ? shownLife(duel.me) : 0, [relicMarks(duel.me?.id), relicMarks(duel.mate?.id)]);
+  }
   if (!v?.gameOver || !ui.opponent || ui.duelScored || !r || !r.fight) return;
   ui.duelScored = true;
-  finishFight(r, v.winnerId === duel.me?.id, duel.me ? shownLife(duel.me) : 0, relicMarks());
+  finishFight(r, v.winnerId === duel.me?.id, duel.me ? shownLife(duel.me) : 0, relicMarks(duel.me?.id));
 }
 /** The counters on your relics (gold they earned, a charge once one is used up). */
-const relicMarks = () => Object.fromEntries(duel.relicCards(duel.me?.id).map((c) => [relicByName(c.identity.name)?.id ?? "", Object.fromEntries(Object.entries(c.counters ?? {}).map(([k, n]) => [k.toUpperCase(), Number(n)]))]));
+const relicMarks = (playerId?: string) => Object.fromEntries(duel.relicCards(playerId).map((c) => [relicByName(c.identity.name)?.id ?? "", Object.fromEntries(Object.entries(c.counters ?? {}).map(([k, n]) => [k.toUpperCase(), Number(n)]))]));
 
 const runScreen = new RunScreen($("#runscreen"), {
   arrived: () => { showRun(); void preloadCards(planeImages(planeOf(run()!))).then(() => { if (ui.screen === "run") runScreen.render(); }).catch(() => {}); },
-  fight: () => void startFight(),
-  deck: () => { const r = run(); const ch = r && CHARACTERS.find((c) => c.id === r.charId); if (ch) showDeck(ch); },
+  fight: () => {
+    const r = run(), ch = CHARACTERS.find((c) => c.id === r?.charId);
+    if (!r?.co) return void startFight();
+    if (!deckSizeOk(r) && ch) { toast(`Your deck needs at least ${minDeckOf(r)} cards in this act.`); return showDeck(ch); }
+    sfx("click");
+    coop?.game.ready(r.co.vote !== "fight");
+    if (ui.screen === "run") runScreen.render();
+  },
+  friend: () => {
+    if (!coop?.run) return null;
+    const ch = CHARACTERS.find((c) => c.id === (coop!.mate?.charId ?? coop!.friend?.charId));
+    return { name: ch ? (ch.id === coop.run.charId ? "Your friend's " + ch.name : ch.name) : "Your friend", portrait: ch?.portrait ?? null, run: coop.mate, away: coop.away, trouble: coop.lost ?? coop.trouble };
+  },
+  leave: () => { leaveCoop(); showSelect(); },
+  deck: () => { const r = run(); if (r?.co?.vote === "fight") coop?.game.ready(false); const ch = r && CHARACTERS.find((c) => c.id === r.charId); if (ch) showDeck(ch); },
   abandon: () => {
     const r = run();
+    if (r?.co) {
+      if (coop!.away) return toast("Your friend has to be here for that. You can leave; the run is kept.");
+      if (confirm("End this run for both of you? Your collections, relics and gold are lost.")) coop!.game.end();
+      return;
+    }
     if (r && !r.result && !confirm("Abandon this run? Its collection, relics and gold are lost.")) return;
     endRun();
     showSelect();
   },
-  newRun: () => { endRun(); showSelect(); },
+  newRun: () => { if (run()?.co) { coop!.again(); return showSelect(); } endRun(); showSelect(); },
   toast: (m) => toast(m),
 });
 
@@ -1442,9 +1510,10 @@ function showRun() {
   ui.character = CHARACTERS.find((c) => c.id === r.charId) ?? ui.character;
   ui.screen = "run";
   document.body.dataset.screen = "run";
-  document.body.classList.remove("in-run");
+  document.body.classList.remove("in-run", "coop");
   $("#modal").hidden = true;
-  settle(r);
+  showLine();
+  if (!r.co) settle(r);
   playAmbient(planeOf(r).ambient ?? null);
   // near the plane's end: the pictures of the planes that can come next load ahead of time
   if (!r.result && ["shop", "boss", "bossReward", "next"].includes(r.node.kind)) for (const p of nextPlanes(r).map((id) => planeById(id)!)) if (!ui.planesLoaded.has(p.id)) { ui.planesLoaded.add(p.id); void preloadCards(planeImages(p)).catch(() => {}); }
@@ -1467,7 +1536,7 @@ async function startFight() {
 
 async function toMenu() {
   if (coop) {
-    if (duel.view && !duel.view.gameOver && !coop.lost && !confirm("Leave this duel? It ends for your friend too.")) return;
+    if (duel.coop && duel.view && !duel.view.gameOver && !coop.lost && !confirm(coop.role === "host" ? "Leave the table? Your run is kept, and this duel starts over when you're both back." : "Leave the table? Your run is kept, and the duel waits for you.")) return;
     leaveCoop();
     $("#modal").hidden = true;
     return showSelect();
@@ -1496,21 +1565,27 @@ document.addEventListener("click", (ev) => {
     if (d === "menu") return void toMenu();
     if (d === "pick") { const ch = CHARACTERS.find((c) => c.id === doEl.dataset.id); if (ch?.playable && !coop?.me.ready) { ui.picked = ch.id; if (coop) coop.choose(ch.id); else renderSelect(); } return; }
     if (d === "startPlane") {
+      if (coop) { if (coop.choosingPlane && ev.detail <= 1) { sfx("click"); coop.choosePlane(doEl.dataset.id!); } return; }
       const ch = CHARACTERS.find((c) => c.id === ui.picked);
       if (!ch || !ui.choosingPlane || ev.detail > 1) return; // (the second click of a double click on "Begin run")
       ui.startPlane = doEl.dataset.id!;
       localStorage.setItem("rw.startPlane", ui.startPlane);
       return beginRun(ch);
     }
+    if (d === "backToSelect" && coop) { sfx("click"); return coop.ready(false); }
     if (d === "backToSelect") { sfx("click"); return showSelect(); }
-    if (d === "coopHost") return openCoop("host", Coop.newCode());
+    if (d === "coopHost") {
+      const old = keptRun("host");
+      if (old && !old.saved.run.result && !confirm("Open a new table? When a new run begins there, your unfinished run with your friend is gone.")) return;
+      return openCoop("host", Coop.newCode());
+    }
+    if (d === "coopContinue") { const role = doEl.dataset.id as "host" | "guest", k = keptRun(role); sfx("click"); return k ? openCoop(role, k.code) : renderSelect(); }
     if (d === "coopLeave") { leaveCoop(); return renderSelect(); }
     if (d === "coopReady") { sfx("click"); return coop?.ready(!coop.me.ready); }
     if (d === "coopCopy") { void navigator.clipboard?.writeText(coop!.inviteUrl).then(() => toast("Link copied.")); return; }
-    if (d === "coopAgain") { duel.endCoop(); $("#modal").hidden = true; showSelect(); return coop?.again(); }
     if (d === "begin") { const ch = CHARACTERS.find((c) => c.id === ui.picked); if (ch) askFirstPlane(ch); return; }
     if (d === "continueRun") return showRun();
-    if (d === "toRun") return showRun();
+    if (d === "toRun") { if (duel.coop) endTable(); return showRun(); }
     if (d === "unpass") { const q = duel.passed; ui.passMode = null; if (q) coop?.unpass(promptIdOf(q)); return; }
     if (!p) return;
     const i = p.input as any;
@@ -1700,7 +1775,7 @@ $("#menuBtn").addEventListener("click", () => toMenu());
 $("#concedeBtn").addEventListener("click", () => duel.concede());
 
 // Playtest buttons (playtest.ts): shown by the option, on by default only on this computer
-$("#winBtn").addEventListener("click", () => { hideMenu(); duel.winNow(); });
+$("#winBtn").addEventListener("click", () => { hideMenu(); if (duel.coop) winTogether(); else duel.winNow(); });
 $("#healBtn").addEventListener("click", () => {
   hideMenu();
   if (ui.screen === "duel") { const say = duel.healToFull(); if (say) toast(say); return; }
@@ -1799,5 +1874,6 @@ bootEngine();
 // an invitation comes first; an unfinished run picks up where it was left
 const invite = new URLSearchParams(location.search).get("with");
 if (invite && /^[A-Z0-9]{6}$/.test(invite)) { showSelect(); openCoop("guest", invite); } // the address keeps the code: reloading leads back to the table
+else if (sessionStorage.getItem(TABLE)) { showSelect(); openCoop("host", sessionStorage.getItem(TABLE)!); }
 else if (run() && !run()!.result) showRun();
 else showSelect();

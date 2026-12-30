@@ -54,7 +54,9 @@ export interface RunNode {
   enemyId?: string;
   eventId?: string;
   /** "choice": the normal and the elite option. */
-  options?: { enemyId: string; elite: boolean }[];
+  options?: { enemyId: string; elite: boolean; second?: string }[];
+  /** With a friend: the enemy's partner. */
+  second?: string;
 }
 
 export interface FightPlan {
@@ -66,6 +68,26 @@ export interface FightPlan {
   reward: RewardConfig;
   /** Started by an event (not a step of the plane). */
   fromEvent: boolean;
+  /** With a friend: the enemy's partner. */
+  second?: { enemyId: string; lifeDelta: number; cutCards: number };
+}
+
+/**
+ * With a friend (cooprun.ts): each of the two has a run of their own; the steps, the fights and the life are shared. The team's
+ * life is `base` (when the current step began) plus what each of them gained or lost since (dl, dm), so nobody waits for the other.
+ */
+export interface RunCo {
+  id: string;
+  seat: 0 | 1;
+  /** How many shared turns this run has taken part in. */
+  seq: number;
+  base: number; baseMax: number; dl: number; dm: number;
+  /** The life last written into the run: a difference is something this player just did. */
+  shown: number; shownMax: number;
+  /** What this player chose where both must agree: "fight", "normal", "elite", or a plane. */
+  vote: string | null;
+  /** The fight this player's event asks for. */
+  wants: FightPlan | null;
 }
 
 export type Pending =
@@ -121,6 +143,7 @@ export interface Run {
   /** What each step of the current plane was (enemy beaten, event met), for the plane's path. */
   trail: string[];
   stats: { fights: number; elites: number; bosses: number; cards: number; gold: number };
+  co?: RunCo;
 }
 
 // ---- persistence ----------------------------------------------------------------------------------------------------
@@ -146,7 +169,11 @@ function load(): Run | null {
 }
 /** The planes of the next act (none after the last). A run saved before there were acts may have been to one of them already. */
 export function nextPlanes(r: Run) { return r.planeNo + 1 < PLANES_PER_RUN ? planesOfAct(r.planeNo + 2).map((p) => p.id).filter((id) => !r.visited.includes(id)) : []; }
-export function save() { if (current) localStorage.setItem(KEY, JSON.stringify(current)); else localStorage.removeItem(KEY); }
+/** While a run with a friend is open, it is the current one and this keeps it (the player's own run stays where it is). */
+let keeper: (() => void) | null = null;
+export function useRun(r: Run | null, keep: () => void) { current = r; keeper = keep; }
+export function useOwnRun() { keeper = null; current = load(); }
+export function save() { if (keeper) return keeper(); if (current) localStorage.setItem(KEY, JSON.stringify(current)); else localStorage.removeItem(KEY); }
 export const run = () => current;
 export function endRun() { current = null; save(); }
 /** For tests: use this run as the current one. */
@@ -173,7 +200,7 @@ export function healRun(r: Run) {
   r.life = r.maxLife; save();
   return true;
 }
-export function setDeck(r: Run, deck: CardCounts) { r.deck = [...deck].filter(([, n]) => n > 0); save(); }
+export function setDeck(r: Run, deck: CardCounts) { if (r.co?.vote === "fight") r.co.vote = null; r.deck = [...deck].filter(([, n]) => n > 0); save(); }
 function setCollection(r: Run, c: CardCounts) {
   r.collection = [...c].filter(([, n]) => n > 0);
   // the deck never holds more copies than the collection (basics are free)
@@ -225,26 +252,33 @@ export const filledDeck = (r: Run, ch: Character, deck = deckOf(r)): CardCounts 
 export const openingPacks = (r: Run) => r.queue.some((p) => p.kind === "startPack");
 
 export function newRun(ch: Character, seed = (Math.random() * 2 ** 32) >>> 0, start = START_PLANE): Run {
-  current = {
+  current = null; // (cards are saved with the finished run, not while it is made)
+  current = makeRun(ch, seed, start);
+  save();
+  return current;
+}
+/** The run itself; with a friend: the shared part, and the first step if the host has drawn it already. */
+export function makeRun(ch: Character, seed: number, start: string, co?: RunCo, node?: RunNode): Run {
+  const r: Run = {
     v: 2, charId: ch.id, rng: seed, life: BASE_LIFE, maxLife: BASE_LIFE, gold: START_GOLD,
     collection: startingCards(ch).map(([n, k]) => [n, k]), deck: [],
     relics: ch.starterRelic ? [ch.starterRelic.id] : [], curses: [],
     planeId: start, planeNo: 0, visited: [start], step: 0, node: { kind: "fight", done: false },
     seen: [], queue: [], fight: null, result: null, story: [], trail: [], stats: { fights: 0, elites: 0, bosses: 0, cards: 0, gold: 0 },
+    ...(co ? { co, life: co.base, maxLife: co.baseMax } : {}),
   };
-  tell(current, `${ch.name} set out for ${planeOf(current).name}.`);
+  tell(r, `${ch.name} set out for ${planeOf(r).name}.`);
   // the starting boosters, and a deck to begin with
-  const packs = startingPacks(ch, planeOf(current), rndOf(current));
-  const c = collectionOf(current);
+  const packs = startingPacks(ch, planeOf(r), rndOf(r));
+  const c = collectionOf(r);
   for (const p of packs) for (const n of p.cards) c.set(n, (c.get(n) ?? 0) + 1);
-  setCollection(current, c);
-  setDeck(current, suggestedDeck(current, ch));
-  packs.forEach((p, i) => current!.queue.push({ kind: "startPack", wrap: p.wrap, cards: p.cards, no: i + 1, of: packs.length }));
-  current.queue.push({ kind: "deck" });
-  tell(current, `Opened ${packs.map((p) => p.wrap.name).join(", ")}.`);
-  enterStep(current);
-  save();
-  return current;
+  setCollection(r, c);
+  setDeck(r, suggestedDeck(r, ch));
+  packs.forEach((p, i) => r.queue.push({ kind: "startPack", wrap: p.wrap, cards: p.cards, no: i + 1, of: packs.length }));
+  r.queue.push({ kind: "deck" });
+  tell(r, `Opened ${packs.map((p) => p.wrap.name).join(", ")}.`);
+  enterStep(r, node);
+  return r;
 }
 
 // ---- steps ---------------------------------------------------------------------------------------------------------
@@ -253,7 +287,13 @@ export const easeOf = (r: Run, e: Enemy) => planeOf(r).ease[r.step === 0 && e.ti
 /** Every enemy has this many times the life written in its plane's file (user, 2026-12-29). */
 const ENEMY_LIFE = 2;
 export const enemyLife = (e: Enemy, lifeDelta: number) => ENEMY_LIFE * Math.max(5, e.life + lifeDelta);
-function fightPlan(r: Run, e: Enemy, opts: Partial<FightPlan> = {}): FightPlan {
+/** With a friend: a common enemy at the other one's side. */
+export const secondOf = (r: Run, id: string) => { const e = enemyById(id)!, { lifeDelta, cutCards } = easeOf(r, e); return { enemyId: id, lifeDelta, cutCards }; };
+export function drawSecond(r: Run, notThese: string[], rnd: () => number) {
+  const free = planeOf(r).commonEnemies.filter((e) => !notThese.includes(e.id));
+  return pickOne(freshEnemies(r, free), rnd)!.id;
+}
+export function fightPlan(r: Run, e: Enemy, opts: Partial<FightPlan> = {}): FightPlan {
   return { enemyId: e.id, elite: e.tier === "elite", ...easeOf(r, e), reward: e.reward, fromEvent: false, ...opts };
 }
 function freshEnemies(r: Run, list: Enemy[]) {
@@ -262,37 +302,44 @@ function freshEnemies(r: Run, list: Enemy[]) {
 }
 function eventSlot(r: Run) { return planeOf(r).steps.slice(0, r.step).filter((s) => s === "event").length + 1 as 1 | 2; }
 
-/** Set up the node for the step just reached. */
-function enterStep(r: Run) {
-  const p = planeOf(r), rnd = rndOf(r);
-  const kind = p.steps[r.step];
-  r.node = { kind, done: false };
-  if (kind === "fight") {
-    const e = pickOne(freshEnemies(r, p.commonEnemies), rnd)!;
-    r.node.enemyId = e.id;
-    r.seen.push(e.id);
-    r.fight = fightPlan(r, e);
-  } else if (kind === "event") {
+/** What the step just reached holds: which enemy, which event. (With a friend the host draws it for both.) */
+export function drawNode(r: Run): RunNode {
+  const p = planeOf(r), rnd = rndOf(r), kind = p.steps[r.step], node: RunNode = { kind, done: false };
+  if (kind === "fight") node.enemyId = pickOne(freshEnemies(r, p.commonEnemies), rnd)!.id;
+  else if (kind === "boss") node.enemyId = pickOne(p.bosses, rnd)!.id;
+  else if (kind === "event") {
     const slot = eventSlot(r);
     const pool = p.events.filter((ev) => ev.slots.includes(slot) && !r.seen.includes(ev.id));
     const lately = recentEvents(), fresh = pool.filter((ev) => !lately.includes(ev.id));
     const ev = pickOne(fresh.length ? fresh : pool.length ? pool : p.events.filter((x) => x.slots.includes(slot)), rnd)!;
     localStorage.setItem(RECENT_KEY, JSON.stringify([...lately.filter((id) => id !== ev.id), ev.id].slice(-RECENT)));
-    r.node.eventId = ev.id;
-    r.seen.push(ev.id);
+    node.eventId = ev.id;
   } else if (kind === "choice") {
     const normal = pickOne(freshEnemies(r, p.commonEnemies), rnd)!;
     const elite = pickOne(freshEnemies(r, p.eliteEnemies), rnd)!;
-    r.node.options = [{ enemyId: normal.id, elite: false }, { enemyId: elite.id, elite: true }];
+    node.options = [{ enemyId: normal.id, elite: false }, { enemyId: elite.id, elite: true }];
+    if (r.co) for (const o of node.options) o.second = drawSecond(r, [normal.id], rnd);
+  }
+  if (r.co && node.enemyId) node.second = drawSecond(r, [node.enemyId], rnd);
+  return node;
+}
+
+/** Set up the node for the step just reached. */
+export function enterStep(r: Run, node = drawNode(r)) {
+  const p = planeOf(r), rnd = rndOf(r);
+  const kind = node.kind;
+  r.node = node;
+  if (kind === "fight" || kind === "boss") {
+    const e = enemyById(node.enemyId!)!;
+    r.seen.push(e.id);
+    r.fight = fightPlan(r, e);
+    if (node.second) { r.seen.push(node.second); r.fight.second = secondOf(r, node.second); }
+  } else if (kind === "event") {
+    r.seen.push(node.eventId!);
   } else if (kind === "shop") {
     r.queue.push(planeShop(r, rnd));
     r.trail[r.step] = p.shop.title;
     r.node.done = true;
-  } else if (kind === "boss") {
-    const e = pickOne(p.bosses, rnd)!;
-    r.node.enemyId = e.id;
-    r.seen.push(e.id);
-    r.fight = fightPlan(r, e);
   } else if (kind === "bossReward") {
     // the boss's card pick (one of three) and its relic (always one)
     const boss = enemyById(r.seen.filter((id) => enemyById(id)?.tier === "boss").pop() ?? "");
@@ -359,6 +406,7 @@ function foundPack(r: Run, tier: "normal" | "elite", title: string, rnd: () => n
 
 /** After every action: move on while nothing is waiting. */
 export function settle(r: Run) {
+  if (r.co) return save(); // both have to be done here first (cooprun.ts)
   while (!r.result && !r.queue.length && !r.fight && r.node.done && r.step < planeOf(r).steps.length - 1) {
     r.step++;
     enterStep(r);
@@ -371,6 +419,7 @@ export function chooseRoute(r: Run, elite: boolean) {
   const opt = r.node.options?.find((o) => o.elite === elite);
   const e = opt && enemyById(opt.enemyId);
   if (!e || r.fight) return;
+  if (r.co) { r.co.vote = elite ? "elite" : "normal"; return save(); }
   r.node.enemyId = e.id;
   r.seen.push(e.id);
   r.fight = fightPlan(r, e);
@@ -410,11 +459,12 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number, marks: Relic
   const f = r.fight;
   if (!f) return;
   const e = enemyById(f.enemyId)!, p = planeOf(r), rnd = rndOf(r);
+  const names = [e.name, ...(f.second ? [enemyById(f.second.enemyId)!.name] : [])].join(" and ");
   r.fight = null;
   if (!won) {
     r.result = "lost";
     r.life = Math.max(0, lifeLeft);
-    tell(r, `Fell to ${e.name} on ${p.name}.`);
+    tell(r, `Fell to ${names} on ${p.name}.`);
     save();
     return;
   }
@@ -427,7 +477,7 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number, marks: Relic
   const gold = earned + Math.round((f.reward.gold[0] + rnd() * (f.reward.gold[1] - f.reward.gold[0])) * mine.reduce((n, x) => n * (x.goldFactor ?? 1), 1));
   r.gold += gold;
   r.stats.gold += gold;
-  tell(r, `Beat ${e.name}${e.tier === "boss" ? " and healed to full" : ` with ${Math.max(0, lifeLeft)} life left`}.`);
+  tell(r, `Beat ${names}${e.tier === "boss" ? " and healed to full" : ` with ${Math.max(0, lifeLeft)} life left`}.`);
   if (earned) tell(r, `Relics earned ${earned} gold.`);
   for (const x of mine) if (x.breaks && marks[x.id]?.CHARGE) {
     r.relics = r.relics.filter((id) => id !== x.id);
@@ -563,12 +613,17 @@ export function leaveShop(r: Run) { if (head(r)?.kind === "shop") done(r); }
 export function choosePlane(r: Run, id: string) {
   const h = head(r);
   if (h?.kind !== "planeSelect" || !h.destinations.includes(id)) return;
+  if (r.co) { r.co.vote = id; return save(); }
+  arrive(r, id);
+  settle(r);
+}
+/** On to the next plane. */
+export function arrive(r: Run, id: string, node?: RunNode) {
   r.queue.shift();
   r.planeId = id; r.planeNo++; r.visited.push(id); r.step = 0; r.trail = [];
   tell(r, `Planeswalked to ${planeOf(r).name}.`);
   if (!deckSizeOk(r)) r.queue.push({ kind: "deck" }); // the new act asks for a bigger deck
-  enterStep(r);
-  settle(r);
+  enterStep(r, node);
 }
 
 // ---- events --------------------------------------------------------------------------------------------------------
@@ -611,7 +666,8 @@ export function eventCtx(r: Run): EventCtx {
     removeCurse: () => { const id = r.curses.shift(); return id ? relicById(id)?.name ?? id : null; },
     fight: (enemyId, reward, lifeDelta = 0) => {
       const e = enemyById(enemyId);
-      if (e) { r.fight = fightPlan(r, e, { reward, lifeDelta: easeOf(r, e).lifeDelta + lifeDelta, fromEvent: true, elite: false }); r.seen.push(e.id); }
+      if (e && r.co) r.co.wants = fightPlan(r, e, { reward, lifeDelta: easeOf(r, e).lifeDelta + lifeDelta, fromEvent: true, elite: false });
+      else if (e) { r.fight = fightPlan(r, e, { reward, lifeDelta: easeOf(r, e).lifeDelta + lifeDelta, fromEvent: true, elite: false }); r.seen.push(e.id); }
     },
     cardsWhere: (filter) => poolOf(p, "plane").filter(filter),
   };

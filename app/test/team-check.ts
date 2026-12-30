@@ -2,15 +2,23 @@
 // Every update must show equal life for teammates, nobody may be offered their partner as an attack target, no AI may attack
 // its partner, both partners must win or lose together, and a team's turn is one turn: both draw (the starting team doesn't),
 // both can play a land and cast spells, and the turn after it belongs to the other team.
-// Run: node test/team-check.ts [games=4] [at once=2]     RW_ENGINE=<folder with forgeharness.js and forgeharness.js.wasm>
+// With "relics": every relic, curse, boss's signature and plane modifier takes part once (they were made for duels of two), for
+// RELIC_TURNS turns each game; the engine mustn't complain and the team's life must start right and stay shared.
+// Run: node test/team-check.ts [games=4] [at once=2] [relics [part=0] [parts=1]]     RW_ENGINE=<folder with forgeharness.js and forgeharness.js.wasm>
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createForgeEngine } from "@manabrew/forge-wasm";
 import { toForgeDeck } from "../src/decks.ts";
 import { INNISTRAD } from "../src/planes/innistrad.ts";
+import { PLANES, enemiesOf } from "../src/planes/index.ts";
+import { CHARACTERS } from "../src/characters.ts";
+import { allRelics, seatSetup, type Loadout, type Relic } from "../src/relics.ts";
 
-const games = Number(process.argv[2] ?? 4), atOnce = Number(process.argv[3] ?? 2), LIFE = 30, SECONDS = 240;
+const relicMode = process.argv[4] === "relics", part = Number(process.argv[5] ?? 0), parts = Number(process.argv[6] ?? 1), RELIC_TURNS = 9, EACH = 5;
+const foesCards = [...new Set(PLANES.flatMap((p) => [p.modifier, ...enemiesOf(p).flatMap((e) => [e.signature, ...(e.curses ?? [])])]).filter((x): x is Relic => !!x))];
+const oursCards = allRelics().filter((x) => !foesCards.includes(x) || x.curse).filter((_, i) => i % parts === part), theirCards = foesCards.filter((_, i) => i % parts === part);
+const games = relicMode ? Math.ceil(oursCards.length / (2 * EACH)) : Number(process.argv[2] ?? 4), atOnce = Number(process.argv[3] ?? 2), LIFE = 30, SECONDS = 240;
 const dir = process.env.RW_ENGINE ? path.resolve(process.env.RW_ENGINE) : "";
 if (!dir || !fs.existsSync(path.join(dir, "forgeharness.js.wasm"))) throw new Error("Set RW_ENGINE to the folder of the engine build");
 // the package's worker, with two AI seats and teams in the request
@@ -36,25 +44,26 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
       if (done) return;
       done = true;
       const v = latest;
-      if (!ok) wrong.add(why);
+      if (!ok) wrong.add(why + "; asked last: " + trace.slice(-6).join(" / "));
       const lost = (v?.players ?? []).map((p: any) => p.status === "lost" || p.life <= 0);
-      if (ok && v && !(lost[0] === lost[1] && lost[2] === lost[3] && lost[0] !== lost[2])) wrong.add("the partners didn't end together: " + v.players.map((p: any) => `${p.name} ${p.status}`).join(", "));
+      if (ok && v?.gameOver && !(lost[0] === lost[1] && lost[2] === lost[3] && lost[0] !== lost[2])) wrong.add("the partners didn't end together: " + v.players.map((p: any) => `${p.name} ${p.status}`).join(", "));
       engine.dispose();
       let before: { team: number } | null = null, bothDrew = 0, bothPlayed = 0, together = 0;
       for (const [no, t] of [...turns].sort((x, y) => x[0] - y[0])) {
         if (before && before.team === t.team) wrong.add(`turn ${no} belongs to the same team as the one before`);
         before = t;
         const drew = [0, 1].map((k) => t.library[t.team * 2 + k] - t.end[t.team * 2 + k]);
-        if (no === 1 && drew.some(Boolean)) wrong.add("the starting team drew on its first turn");
-        if (no > 1 && no < turns.size && drew.some((d) => d < 1)) wrong.add(`turn ${no}: a player of the team didn't draw (${drew})`); else if (no > 1) bothDrew++;
+        if (no === 1 && !relicMode && drew.some(Boolean)) wrong.add("the starting team drew on its first turn");
+        if (no > 1 && no < turns.size && drew.some((d) => d < 1) && !relicMode) wrong.add(`turn ${no}: a player of the team didn't draw (${drew})`); else if (no > 1) bothDrew++;
         if (t.lands.size === 2) bothPlayed++;
         if (t.attackers.size === 2) together++;
       }
-      if (ok && !bothPlayed) wrong.add("the two of a team never both played a land in one turn");
-      note = `, ${turns.size} team turns: both drew in ${bothDrew}, both played a land in ${bothPlayed}, both attacked in ${together}, bots acted at the same time ${asked}`;
+      if (ok && !relicMode && !bothPlayed) wrong.add("the two of a team never both played a land in one turn");
+      note += `, ${turns.size} team turns: both drew in ${bothDrew}, both played a land in ${bothPlayed}, both attacked in ${together}, bots acted at the same time ${asked}`;
       resolve({ text: `game ${n}: ${why}, turn ${v?.turn}, ${v?.players.map((p: any) => `${p.name} ${p.life} ${p.status}`).join(" | ")}, over ${v?.gameOver}, winner ${v?.winnerId ?? "-"}, seen ${attacks} attackers${note}`, wrong: [...wrong], attacks });
     };
-    let note = "", asked = 0;
+    const trace: string[] = [], began0 = Date.now(), put = (t: string) => { trace.push(`${((Date.now() - began0) / 1000).toFixed(1)}s ${latest?.turn} ${latest?.step} ${t}`); };
+    let note = "", asked = 0, began = false, want = 0;
     const decide = (p: any, v: any): any => {
       const i = p.input, cards = v.zones.flatMap((z: any) => z.cards), card = (id: string) => cards.find((c: any) => c.id === id), me = p.decidingPlayerId, mine = team(v, me);
       const enemy = (t: any) => team(v, v.players.some((x: any) => x.id === t.id) ? t.id : card(t.id)?.controllerId) !== mine;
@@ -82,7 +91,7 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
         case "chooseBoolean": return { type: "decision", value: true };
         case "chooseCards": return { type: "chooseCardsDecision", chosenCardIds: i.cards.slice(0, Math.max(1, i.min)).map((c: any) => c.id) };
         case "chooseFromSelection": return { type: "selectionDecision", chosenIndices: Array.from({ length: Math.max(1, i.minTotal) }, (_, k) => k) };
-        case "chooseNumber": return { type: "numberDecision", chosenNumber: i.max ?? i.min };
+        case "chooseNumber": return { type: "numberDecision", chosenNumber: Math.min(i.max ?? i.min, Math.max(i.min ?? 0, 2)) };
         case "chooseColor": return { type: "colorDecision", chosenColors: { [i.validColors[0]]: i.amount } };
         case "chooseDamageAssignmentOrder": return { type: "damageAssignmentOrderDecision", orderedBlockerIds: i.blockerIds };
         case "chooseCombatDamageAssignment": return { type: "combatDamageAssignmentDecision", assignments: i.blockerIds.map((id: string, k: number) => ({ assigneeId: id, damage: k ? 0 : i.totalDamage })) };
@@ -114,6 +123,8 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
         }
         // an AI's creature attacking its partner
         for (const x of v.zones.flatMap((z: any) => z.cards)) { const t = x.attackingPlayerId ?? x.attacking?.targetId; if (t && v.players.some((p: any) => p.id === t) && team(v, t) === team(v, x.controllerId)) wrong.add("a creature attacks its own team"); }
+        if (relicMode && v.turn === 1 && !began) { began = true; if (Math.abs(a.life - want) > 6) wrong.add(`the team starts with ${a.life} life instead of ${want}`); }
+        if (relicMode && v.turn > RELIC_TURNS) return finish("played enough", true);
         if (v.gameOver) setTimeout(() => finish("game over", true), 1000);
       },
       onPrompt(p: any, slot?: string) {
@@ -123,22 +134,36 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
           asked++;
           const seats = ["local", "player-1"], outs = p.team.map((q: any, k: number) => decide(q, views.get(seats[k]) ?? latest));
           const k = asked % 2 && outs[1].type === "act" ? 1 : outs[0].type === "act" ? 0 : outs[1].type === "act" ? 1 : 0;
+          put("team " + JSON.stringify(outs[k]) + " stack " + (latest?.stack ?? []).map((x: any) => x.identity?.name).join());
           try { return engine.respond(p.promptId, { type: "chooseAction", output: outs[k], teamPlayer: k } as any, slot); } catch (e) { return finish("respond failed " + e, false); }
         }
         const output = decide(p, views.get(slot ?? "local"));
+        put((slot ?? "local") + " " + p.input.type + " " + (p.sourceCard?.identity?.name ?? "") + " " + JSON.stringify(output ?? null).slice(0, 160));
         if (!output) return finish("no answer for " + p.input.type, false);
         try { engine.respond(p.promptId, { type: p.input.type, output } as any, slot); } catch (e) { finish("respond failed " + e, false); }
       },
-      onError(e: any) { console.log("ENGINE ERROR", e?.message ?? JSON.stringify(e)); },
+      onError(e: any) { const t = e?.message ?? JSON.stringify(e); console.log("ENGINE ERROR", t); if (relicMode) wrong.add("engine error: " + t); },
       onEvent(e: string, x: any) { if (e === "game:forced_end") finish("forced end " + JSON.stringify(x), false); },
     } as any);
     setTimeout(() => finish("not finished in time", false), SECONDS * 1000);
+    if (relicMode) {
+      const mine = oursCards.slice(n * 2 * EACH, (n + 1) * 2 * EACH), two = [mine.filter((_, i) => i % 2 === 0), mine.filter((_, i) => i % 2)], theirs = [0, 1].map((k) => theirCards.filter((_, i) => i % (2 * games) === 2 * n + k));
+      const extra = (rs: Relic[]) => rs.reduce((k, r) => k + (r.startLife ?? 0), 0);
+      want = LIFE + extra(two[0]) + extra(two[1]);
+      const loadouts: Loadout[] = [...two.map((rs) => ({ baseLife: want - extra(rs), relics: rs, openingCards: 1 })), ...theirs.map((rs) => ({ baseLife: 60, relics: rs, openingLand: true }))], setup = seatSetup(loadouts);
+      // decks of all kinds, so that the relics find what they look for
+      const all = CHARACTERS.filter((c) => c.deck).map((c) => c.deck!), foes = PLANES.flatMap(enemiesOf).map((e) => e.deck);
+      const decks = [foes[(n * 7 + part) % foes.length], foes[(n * 11 + part + 3) % foes.length], foes[(n * 5 + 1) % foes.length], all[n % all.length]].map((d, i) => ({ ...toForgeDeck(d), format: "commander", commanders: setup.commanders[i] }));
+      note = ` [${[...two.flat(), ...theirs.flat()].map((r) => r.id).join(" ")}]`;
+      const forgeAssets = (await engine.buildAssets(decks as any)) + setup.frames;
+      return void (await engine.startMultiplayerGame({ decks, playerNames: ["You", "Friend", "AI One", "AI Two"], enginePlayerIndex: 0, startingLife: LIFE, forgeAssets } as any));
+    }
     const pool = INNISTRAD.commonEnemies, deck = (k: number) => toForgeDeck(pool[(n + k) % pool.length].deck);
     await engine.startMultiplayerGame({ decks: [deck(0), deck(1), deck(2), deck(3)], playerNames: ["You", "Friend", "AI One", "AI Two"], enginePlayerIndex: 0, startingLife: LIFE } as any);
   });
 }
 
-let next = 0, bad = 0;
+let next = Number(process.env.RW_GAME ?? 0), bad = 0; // RW_GAME: begin with this one
 await Promise.all(Array.from({ length: atOnce }, async () => {
   while (next < games) { const r = await play(next++); console.log(r.text); for (const w of r.wrong) { bad++; console.log("   PROBLEM:", w); } }
 }));

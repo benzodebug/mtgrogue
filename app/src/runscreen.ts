@@ -18,6 +18,10 @@ import type { PackWrap } from "./startpacks.ts";
 import { tokenPrints } from "./tokens.ts";
 import { sfx, type Sfx } from "./sound.ts";
 import { reducedMotion } from "./motion.ts";
+import { doingText, stageOf } from "./cooprun.ts";
+
+/** The partner, when the run is played with a friend. */
+export interface Partner { name: string; portrait: { name: string; set: string } | null; run: Run | null; away: boolean; /** What's wrong with the line. */ trouble: string | null }
 
 /** Booster reveal timing (ms): the pack tears, then one card after another. CSS reads the same numbers. */
 const PACK_TEAR = 450, PACK_STEP = 320;
@@ -45,9 +49,29 @@ export class RunScreen {
     /** The run just arrived on another plane. */
     arrived: () => void;
     toast: (m: string) => void;
+    /** With a friend: who they are and what they're doing. */
+    friend: () => Partner | null;
+    /** Leaves the table; the run is kept. */
+    leave: () => void;
   }) {
     el.addEventListener("click", (e) => this.click(e));
   }
+
+  /** Something about the partner changed: only what shows it is drawn again, so nothing under the mouse jumps. */
+  partner() {
+    const r = run();
+    if (!r?.co) return;
+    const now = this.friendKey();
+    if (now === this.friendSeen) return;
+    const shared = !r.result && (r.queue[0] ? r.queue[0].kind === "planeSelect" : !!r.fight || r.node.kind === "choice" || r.node.done);
+    if (shared) return this.render();
+    this.friendSeen = now;
+    const bar = this.el.querySelector(".co-bar"), life = this.el.querySelector(".run-life");
+    if (bar) bar.outerHTML = this.friendHtml(r);
+    if (life) life.outerHTML = this.lifeHtml(r);
+  }
+  private friendSeen = "";
+  private friendKey() { const f = this.hooks.friend(), r = run(); return JSON.stringify([f?.name, f?.away, f?.trouble, f?.run && [doingText(f.run), f.run.gold, f.run.relics, f.run.curses, f.run.co?.vote, total(deckOf(f.run))], r?.life, r?.maxLife, r?.co?.vote]); }
 
   render() {
     const r = run();
@@ -60,6 +84,7 @@ export class RunScreen {
       if (h?.kind === "relic") sfx(h.tier === "boss" ? "bossRelic" : "relic");
       if (h?.kind === "reward" && h.style === "boss") sfx("victory");
     }
+    this.friendSeen = r.co ? this.friendKey() : "";
     this.el.style.setProperty("--accent", p.accent);
     this.el.classList.toggle("opening", openingPacks(r)); // the starting packs get the whole screen
     this.el.classList.toggle("shopping", r.queue[0]?.kind === "shop" && !!r.queue[0].full);
@@ -68,7 +93,7 @@ export class RunScreen {
     const art = artCrop(p.art.name, p.art.set);
     this.el.innerHTML = `
       <div class="plane-bg">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
-      ${this.headHtml(r)}
+      ${this.headHtml(r)}${r.co ? this.friendHtml(r) : ""}
       <div class="plane-banner">
         <div><span class="tag">Plane ${r.planeNo + 1}</span><h1>${esc(p.name)}</h1><p>${esc(p.tagline)}</p></div>
         ${this.relicChip(p.modifier, "plane")}
@@ -78,6 +103,17 @@ export class RunScreen {
   }
 
   // ---- header ---------------------------------------------------------------------------------------------------
+  private lifeHtml(r: Run) { return `<span class="run-life ${r.life <= 5 ? "hurt" : ""}" title="${r.co ? "The life you two share" : "Life"} (carries over between duels)">♥ ${r.life}<small>/${r.maxLife}</small></span>`; }
+  /** What the partner has and does. */
+  private friendHtml(r: Run) {
+    const f = this.hooks.friend(), them = f?.run, art = f?.portrait && artCrop(f.portrait.name, f.portrait.set);
+    if (!f) return "";
+    const relics = [...(them?.relics ?? []), ...(them?.curses ?? [])].map(relicById).filter((x): x is Relic => !!x).map((x) => `<i class="co-relic ${x.curse ? "curse" : relicTone(x)}" title="${esc(x.name)}: ${esc(x.text)}">${esc(x.glyph)}${relicPic(x.id)}</i>`).join("");
+    const waits = !f.away && !!them && !r.result && !!stageOf(them) && !stageOf(r);
+    return `<div class="co-bar ${f.away ? "away" : ""} ${waits ? "waits" : ""}">${art ? `<img src="${esc(art)}" alt="">` : ""}<b>${esc(f.name)}</b>
+      <span class="co-doing">${f.away ? esc(f.trouble ?? "Not at the table right now. Your run is kept.") : them ? esc(doingText(them)) : "…"}</span>
+      ${them ? `<span class="run-gold" title="Their gold">◉ ${them.gold}</span><span class="co-deck">${total(deckOf(them))} <small>in deck</small></span>` : ""}<span class="co-relics">${relics}</span>${r.result ? "" : `<button class="btn small" data-run="abandon" title="Ends the run for both of you">End run</button>`}</div>`;
+  }
   private headHtml(r: Run) {
     const ch = CHARACTERS.find((c) => c.id === r.charId)!;
     const portrait = artCrop(ch.portrait.name, ch.portrait.set);
@@ -88,14 +124,14 @@ export class RunScreen {
     return `<div class="run-head">
       <div class="run-who">${portrait ? `<img src="${esc(portrait)}" alt="">` : ""}<div><h2>${esc(ch.name)}</h2><p>${esc(ch.tagline)}</p></div></div>
       <div class="run-stats">
-        <span class="run-life ${r.life <= 5 ? "hurt" : ""}" title="Life (carries over between duels)">♥ ${r.life}<small>/${r.maxLife}</small></span>
+        ${this.lifeHtml(r)}
         <span class="run-gold" title="Gold">◉ ${r.gold}</span>
         <span class="run-deck" title="Active deck / collection">${opening ? `<small>opening your packs</small>` : `${deck}${deck < minDeckOf(r) ? `<small>/${minDeckOf(r)}</small>` : ""} <small>in deck</small> · ${coll} <small>owned</small>`}</span>
       </div>
       <div class="run-relics ${r.relics.length + r.curses.length > 4 ? "many" : ""}">${relics}${curses}</div>
       <div class="run-buttons">
-        <button class="btn" data-run="deck" ${opening ? "disabled" : ""}>Collection & deck</button>
-        <button class="btn" data-run="abandon">${r.result ? "Main menu" : "Abandon run"}</button>
+        <button class="btn" data-run="deck" ${opening || r.result ? "disabled" : ""}>Collection & deck</button>
+        ${r.co ? `<button class="btn" data-run="leave" title="${r.result ? "" : "The run is kept: continue it from the main menu"}">${r.result ? "Main menu" : "Leave"}</button>` : `<button class="btn" data-run="abandon">${r.result ? "Main menu" : "Abandon run"}</button>`}
       </div>
     </div>`;
   }
@@ -132,8 +168,18 @@ export class RunScreen {
     if (r.fight) return this.encounterHtml(r, p);
     if (r.node.kind === "choice" && r.node.options) return this.choiceHtml(r);
     if (r.node.kind === "event" && !r.node.done) return this.eventHtml(r);
+    if (r.co) return this.waitingHtml(r);
     return `<div class="panel-card"><p>…</p></div>`;
   }
+  /** Done here; the partner isn't yet. */
+  private waitingHtml(r: Run) {
+    const f = this.hooks.friend();
+    return `<div class="panel-card co-wait"><h2>Waiting for ${esc(f?.name ?? "your friend")}</h2>
+      <p>${f?.away ? "They're not at the table right now. You go on together when they're back." : f?.run ? `${esc(doingText(f.run))}. You go on together as soon as you're both done.` : "You go on together as soon as you're both done."}${r.co!.wants ? " Then a fight awaits you both." : ""}</p>
+      <div class="sel-buttons one"><button class="btn big" data-run="deck">Collection & deck</button></div></div>`;
+  }
+  /** What the partner says to something both have to agree on. */
+  private voteNote(text: string | null) { return text ? `<p class="co-note">${esc(text)}</p>` : ""; }
 
   private enemyArt(e: Enemy) { return artCrop(e.portrait.name, e.portrait.set); }
   private tierTag(e: Enemy, elite: boolean) {
@@ -144,22 +190,25 @@ export class RunScreen {
   private encounterHtml(r: Run, p: Plane) {
     const f = r.fight!, e = fightEnemy(r)!;
     const art = this.enemyArt(e);
-    const life = enemyLife(e, f.lifeDelta);
-    const extras = [e.signature, ...(e.curses ?? [])].filter((x): x is Relic => !!x).map((x) => `<div class="relic-card ${x.curse ? "curse" : "sig"}"><div class="medal">${esc(x.glyph)}${relicPic(x.id)}</div><div><span class="tag">${x.curse ? "Curse" : "Signature ability"}</span><b>${esc(x.name)}</b><p>${esc(x.text)}</p></div></div>`).join("");
-    const myLife = r.life + r.relics.concat(r.curses).map(relicById).reduce((n, x) => n + (x?.startLife ?? 0), 0);
+    const e2 = f.second ? enemyById(f.second.enemyId)! : null, foes = e2 ? [e, e2] : [e], art2 = e2 && this.enemyArt(e2);
+    const life = enemyLife(e, f.lifeDelta) + (e2 ? enemyLife(e2, f.second!.lifeDelta) : 0);
+    const mate = r.co ? this.hooks.friend() : null, mateReady = mate?.run?.co?.vote === "fight" && mate.run.co.seq === r.co!.seq, iAmReady = r.co?.vote === "fight";
+    const extras = foes.flatMap((x) => [x.signature, ...(x.curses ?? [])]).filter((x): x is Relic => !!x).map((x) => `<div class="relic-card ${x.curse ? "curse" : "sig"}"><div class="medal">${esc(x.glyph)}${relicPic(x.id)}</div><div><span class="tag">${x.curse ? "Curse" : "Signature ability"}</span><b>${esc(x.name)}</b><p>${esc(x.text)}</p></div></div>`).join("");
+    const myLife = r.life + r.relics.concat(r.curses, mate?.run ? [...mate.run.relics, ...mate.run.curses] : []).map(relicById).reduce((n, x) => n + (x?.startLife ?? 0), 0);
     const ok = deckSizeOk(r);
     return `<div class="encounter ${e.tier} c-${e.colors[0]}">
-      <div class="enc-art">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
+      <div class="enc-art ${e2 ? "two" : ""}">${art ? `<img src="${esc(art)}" alt="">` : ""}${art2 ? `<img src="${esc(art2)}" alt="">` : ""}</div>
       <div class="enc-info">
-        <div class="enc-tags">${this.tierTag(e, f.elite)}${this.dots(e.difficulty)}<span class="arch">${esc(e.archetype)}</span></div>
-        <h2>${esc(e.name)}</h2><p class="enc-title">${esc(e.title)}</p>
-        <p>${esc(e.blurb)}</p>
-        <div class="facts"><div><span>Their life</span><b>${life}</b><small>${esc(headStartText(e).toLowerCase())}</small></div><div><span>Your life</span><b>${myLife}</b><small>${myLife !== r.life ? "with relics and curses" : "carries over"}</small></div><div><span>Their colours</span><b>${[...e.colors].map((c) => COLOR_GLYPH[c]).join(" ")}</b><small>${e.deck.cards.reduce((n, c) => n + c.count, 0)} cards</small></div></div>
+        <div class="enc-tags">${this.tierTag(e, f.elite)}${this.dots(e.difficulty)}<span class="arch">${foes.map((x) => esc(x.archetype)).join(" · ")}</span></div>
+        <h2>${foes.map((x) => esc(x.name)).join(" <small>and</small> ")}</h2><p class="enc-title">${foes.map((x) => esc(x.title)).join(" · ")}</p>
+        ${foes.map((x) => `<p>${esc(x.blurb)}</p>`).join("")}
+        <div class="facts"><div><span>Their life</span><b>${life}</b><small>${e2 ? (e.tier === "common" ? "shared; each starts with a land in play" : `shared; ${esc(e.name)} ${esc(headStartText(e).toLowerCase())}`) : esc(headStartText(e).toLowerCase())}</small></div><div><span>Your life</span><b>${myLife}</b><small>${myLife !== r.life ? "with relics and curses" : "carries over"}</small></div><div><span>Their colours</span><b>${[...new Set(foes.flatMap((x) => [...x.colors]))].map((c) => COLOR_GLYPH[c]).join(" ")}</b><small>${foes.map((x) => x.deck.cards.reduce((n, c) => n + c.count, 0)).join(" + ")} cards</small></div></div>
         ${extras}
         ${this.relicCardHtml(p.modifier, "Plane modifier")}
         <p class="hint">You begin every duel with ${PLAYER.openingCards === 1 ? "an extra card" : `${PLAYER.openingCards} extra cards`}. ${e.tier === "boss" ? "Beating the boss heals you to full." : "The life you have left carries over to the next fight."}</p>
         ${ok ? "" : `<p class="warn">Your deck has fewer than ${minDeckOf(r)} cards, the least for act ${r.planeNo + 1}. Open Collection & deck, or <button class="btn small" data-run="fillDeck">fill it up for me</button></p>`}
-        <div class="sel-buttons"><button class="btn big" data-run="deck">Collection & deck</button><button class="btn primary big" data-run="fight" ${ok ? "" : "disabled"}>${e.tier === "boss" ? "Face the boss" : "Fight"}</button></div>
+        ${mate ? this.voteNote(mateReady ? `${mate.name} is ready.` : iAmReady ? `Waiting for ${mate.name}${mate.away || !mate.run ? "" : `: ${doingText(mate.run).toLowerCase()}`}.` : null) : ""}
+        <div class="sel-buttons"><button class="btn big" data-run="deck">Collection & deck</button><button class="btn ${iAmReady ? "" : "primary"} big" data-run="fight" ${ok ? "" : "disabled"}>${iAmReady ? "Not ready yet" : r.co ? "Ready to fight" : e.tier === "boss" ? "Face the boss" : "Fight"}</button></div>
       </div>
     </div>`;
   }
@@ -169,22 +218,25 @@ export class RunScreen {
   }
 
   private choiceHtml(r: Run) {
+    const mate = r.co ? this.hooks.friend() : null;
     const opts = r.node.options!.map((o) => {
-      const e = enemyById(o.enemyId)!;
+      const e = enemyById(o.enemyId)!, e2 = o.second ? enemyById(o.second)! : null, foes = e2 ? [e, e2] : [e], art2 = e2 && this.enemyArt(e2);
+      const mine = r.co?.vote === (o.elite ? "elite" : "normal"), theirs = !!r.co && mate?.run?.co?.vote === (o.elite ? "elite" : "normal");
       const art = this.enemyArt(e);
       const rw = e.reward;
-      return `<div class="route ${o.elite ? "elite" : "normal"}">
-        <div class="route-art">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
+      return `<div class="route ${o.elite ? "elite" : "normal"} ${mine ? "mine" : ""}">
+        <div class="route-art ${e2 ? "two" : ""}">${art ? `<img src="${esc(art)}" alt="">` : ""}${art2 ? `<img src="${esc(art2)}" alt="">` : ""}</div>
         <div class="route-info">
           <div class="enc-tags">${this.tierTag(e, o.elite)}${this.dots(e.difficulty)}</div>
-          <h3>${esc(e.name)}</h3><p class="enc-title">${esc(e.title)}</p>
+          <h3>${foes.map((x) => esc(x.name)).join(" <small>and</small> ")}</h3><p class="enc-title">${foes.map((x) => esc(x.title)).join(" · ")}</p>
           <p>${esc(e.blurb)}</p>
-          <ul class="route-facts"><li>${enemyLife(e, easeOf(r, e).lifeDelta)} life · ${esc(e.archetype)}</li><li>${esc(headStartText(e))}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw))}</li>${e.signature ? `<li>${esc(e.signature.name)}: ${esc(e.signature.text)}</li>` : ""}</ul>
-          <button class="btn ${o.elite ? "danger" : "primary"} big" data-run="route" data-elite="${o.elite ? 1 : 0}">${o.elite ? "Take the elite path" : "Take the safer path"}</button>
+          <ul class="route-facts"><li>${foes.reduce((n, x) => n + enemyLife(x, easeOf(r, x).lifeDelta), 0)} life${e2 ? " together" : ""} · ${foes.map((x) => esc(x.archetype)).join(" · ")}</li><li>${esc(headStartText(e))}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw))}</li>${foes.map((x) => x.signature ? `<li>${esc(x.signature.name)}: ${esc(x.signature.text)}</li>` : "").join("")}</ul>
+          ${theirs ? this.voteNote(`${mate!.name} wants this path.`) : ""}
+          <button class="btn ${o.elite ? "danger" : "primary"} big" data-run="route" data-elite="${o.elite ? 1 : 0}" ${mine ? "disabled" : ""}>${mine ? "Your choice" : o.elite ? "Take the elite path" : "Take the safer path"}</button>
         </div>
       </div>`;
     }).join(`<div class="route-or">or</div>`);
-    return `<div class="crossroads"><h2>The road forks</h2><p class="hint">A safer road, or a dangerous one with a better reward. Losing a duel ends the run.</p><div class="routes">${opts}</div></div>`;
+    return `<div class="crossroads"><h2>The road forks</h2><p class="hint">A safer road, or a dangerous one with a better reward. Losing a duel ends the run.${r.co ? " You go where you both want to go." : ""}</p><div class="routes">${opts}</div></div>`;
   }
 
   /** What a fight pays, in words (from its reward configuration). */
@@ -205,7 +257,7 @@ export class RunScreen {
         <b>${esc(c.label)}</b><span>${esc(c.detail)}</span>${preview(c.detail)}${c.blocked ? `<em>${esc(c.blocked)}</em>` : ""}</button>`).join("");
     return `<div class="event">
       <div class="ev-art">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
-      <div class="ev-info"><span class="tag">Event · ${esc(ev.category)}</span><h2>${esc(ev.title)}</h2><p class="ev-text">${esc(ev.text)}</p><div class="choices">${choices}</div></div>
+      <div class="ev-info"><span class="tag">Event · ${esc(ev.category)}</span><h2>${esc(ev.title)}</h2><p class="ev-text">${esc(ev.text)}</p>${r.co ? `<p class="hint">Each of you decides for yourself. The life is shared, and a fight is for both.</p>` : ""}<div class="choices">${choices}</div></div>
     </div>`;
   }
 
@@ -303,8 +355,9 @@ export class RunScreen {
         </div>`;
       }
       case "planeSelect": {
-        const opts = h.destinations.map((id) => { const x = planeById(id)!; const a = artCrop(x.art.name, x.art.set); return `<button class="boss-opt" data-run="plane" data-id="${esc(id)}">${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b><p>${esc(x.description)}</p><small>${esc(x.modifier.text)}</small></button>`; }).join("");
-        return `<div class="panel-card"><span class="tag">${esc(p.name)} is conquered</span><h2>Where next?</h2><p>${r.planeNo + 2 >= PLANES_PER_RUN ? "This is the last plane of your run." : "Choose the second of your three planes."} Your collection, deck, relics and gold come with you, and your deck will need at least ${minDeckOf(r, 1)} cards.</p><div class="boss-opts plane-opts">${opts}</div></div>`;
+        const mate = r.co ? this.hooks.friend() : null;
+        const opts = h.destinations.map((id) => { const x = planeById(id)!; const a = artCrop(x.art.name, x.art.set); const mine = r.co?.vote === id, theirs = !!r.co && mate?.run?.co?.vote === id; return `<button class="boss-opt ${mine ? "mine" : ""} ${theirs ? "theirs" : ""}" data-run="plane" data-id="${esc(id)}">${mine || theirs ? `<em class="votes">${mine ? "Your choice" : ""}${mine && theirs ? " · " : ""}${theirs ? `${esc(mate!.name)}'s choice` : ""}</em>` : ""}${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b><p>${esc(x.description)}</p><small>${esc(x.modifier.text)}</small></button>`; }).join("");
+        return `<div class="panel-card"><span class="tag">${esc(p.name)} is conquered</span><h2>Where next?</h2><p>${r.planeNo + 2 >= PLANES_PER_RUN ? "This is the last plane of your run." : "Choose the second of your three planes."} Your collection, deck, relics and gold come with you, and your deck will need at least ${minDeckOf(r, 1)} cards.${r.co ? " You travel on when you both choose the same plane." : ""}</p><div class="boss-opts plane-opts">${opts}</div></div>`;
       }
     }
   }
@@ -397,11 +450,11 @@ export class RunScreen {
     return `<div class="panel-card result ${won ? "won" : "lost"}">
       <span class="tag">${won ? (r.visited.length > 1 ? `${r.visited.length} planes conquered` : "Plane conquered") : "The run is over"}</span>
       <h2>${won ? `${esc(r.visited.map((id) => planeById(id)?.name).join(", ").replace(/, ([^,]*)$/, " and $1"))} ${r.visited.length > 1 ? "are" : "is"} yours` : "Defeated"}</h2>
-      <p>${won ? `Three planes, three bosses, and you're still standing. Every act has another plane to offer, so the next run can take a different road.` : "Your collection is lost with you. The next run starts with your signature cards and five new packs."}</p>
+      <p>${won ? `Three planes, three bosses, and you're still standing. Every act has another plane to offer, so the next run can take a different road.` : r.co ? "Your collections are lost with you. The next run starts with your signature cards and five new packs each." : "Your collection is lost with you. The next run starts with your signature cards and five new packs."}</p>
       <div class="facts four"><div><span>Duels won</span><b>${s.fights}</b></div><div><span>Elites</span><b>${s.elites}</b></div><div><span>Cards gained</span><b>${s.cards}</b></div><div><span>Gold earned</span><b>${s.gold}</b></div></div>
       <div class="result-best"><span class="tag">Your strongest cards</span><div class="reward-cards">${best.map((n) => this.cardFace(n, "small")).join("")}</div></div>
       <div class="story"><span class="tag">The story of this run</span><ol>${story}</ol></div>
-      <div class="sel-buttons one"><button class="btn primary big" data-run="newRun">New run</button></div>
+      <div class="sel-buttons one"><button class="btn primary big" data-run="newRun">${r.co ? "Play again together" : "New run"}</button></div>
     </div>`;
   }
 
@@ -417,6 +470,7 @@ export class RunScreen {
     switch (d) {
       case "deck": return this.hooks.deck();
       case "abandon": return this.hooks.abandon();
+      case "leave": return this.hooks.leave();
       case "newRun": return this.hooks.newRun();
       case "fight": return this.hooks.fight();
       case "route": chooseRoute(r, t.dataset.elite === "1"); break;
@@ -453,10 +507,10 @@ export class RunScreen {
       case "sellCards": this.shopping(buy(r, { sell: true })); break;
       case "reroll": this.shopping(buy(r, { reroll: true }), "reveal"); break;
       case "leaveShop": leaveShop(r); break;
-      case "plane": choosePlane(r, t.dataset.id!); return this.hooks.arrived();
+      case "plane": choosePlane(r, t.dataset.id!); if (r.co) break; return this.hooks.arrived();
       default: return;
     }
-    this.render();
+    if (document.body.dataset.screen === "run") this.render();
   }
 }
 
