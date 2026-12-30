@@ -129,6 +129,7 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
         const [a, b, c, d] = v.players;
         if (a.life !== b.life || c.life !== d.life) wrong.add(`life not shared: ${v.players.map((p: any) => p.life).join(", ")}`);
         if (a.teamNumber !== undefined && (a.teamNumber !== b.teamNumber || a.teamNumber === c.teamNumber)) wrong.add("teams reported wrongly");
+        if (v.turn === 1 && (relicMode || mod) && team(v, v.activePlayerId) !== 0) wrong.add("the enemies had the first turn");
         if (v.turn > 0) {
           const zones = (kind: string) => v.players.map((p: any) => v.zones.find((z: any) => z.zone === kind && z.ownerId === p.id)?.count ?? 0);
           let t = turns.get(v.turn);

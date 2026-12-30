@@ -268,7 +268,13 @@ export const CURSES: Record<string, Relic> = {
 };
 
 const SEAT_NAMES = ["Roguewalker Seat of the Wanderer", "Roguewalker Seat of the Rival", "Roguewalker Seat of the Companion", "Roguewalker Seat of the Second Rival"]; // you, the AI; with a friend: host, enemy, friend, enemy
-export const isSeatCard = (name: string) => SEAT_NAMES.includes(name);
+/**
+ * The player always goes first (user, 2026-12-30). Forge gives the first turn to whoever has a card of exactly this name in the
+ * command zone (GameAction.determineFirstTurnPlayer), so the first seat gets a hidden one that does nothing else. With a friend
+ * that's the host, and the whole team starts.
+ */
+const GOES_FIRST = "Power Play";
+export const isSeatCard = (name: string) => name === GOES_FIRST || SEAT_NAMES.includes(name);
 // Planes bring their own relics, curses, modifiers and enemy signatures (planes/*.ts); they register here so the
 // table and the run can find any of them by id or name.
 /** What the player reads as its rarity (the bosses' relics are the legendary ones). */
@@ -371,14 +377,15 @@ export function relicSetup(me: Loadout, ai: Loadout) {
 export function seatSetup(loadouts: Loadout[]) {
   const seats = loadouts.map((l, i) => ({ seat: SEAT_NAMES[i], life: startingLifeOf(l), relics: l.relics, healTo: l.healTo, openingCards: l.openingCards, openingLand: l.openingLand, press: l.press, openingCreatures: l.openingCreatures }));
   const all = [...new Map(loadouts.flatMap((l) => l.relics).map((r) => [r.id, r])).values()];
-  const printed = [...seats.map((s) => s.seat), ...all.map((r) => r.name)];
+  const printed = [GOES_FIRST, ...seats.map((s) => s.seat), ...all.map((r) => r.name)];
   const edition = ["[metadata]", "Code=RWR", "Date=2026-12-27", "Name=Roguewalker Relics", "Type=Other", "", "[cards]",
     ...printed.map((n, i) => `${i + 1} S ${n}`)].join("\n");
   const frames =
+    frame(fileOf(GOES_FIRST), [`Name:${GOES_FIRST}`, "ManaCost:no cost", "Types:Artifact", "Oracle:You are the starting player."].join("\n")) +
     seats.map((s) => frame(fileOf(s.seat), seatScript(s.seat, s.life, s.relics, s.healTo, s.openingCards, s.openingLand, s.press, s.openingCreatures))).join("") +
     all.map((r) => frame(fileOf(r.name), relicScript(r))).join("") +
     Object.entries(TOKENS).map(([id, lines]) => frame(`res/tokenscripts/${id}.txt`, lines.join("\n"))).join("") +
     frame("res/editions/Roguewalker Relics.txt", edition);
-  const commanders = seats.map((s) => [s.seat, ...s.relics.map((r) => r.name)].map((name) => ({ identity: { name }, count: 1 })));
+  const commanders = seats.map((s, i) => [s.seat, ...(i ? [] : [GOES_FIRST]), ...s.relics.map((r) => r.name)].map((name) => ({ identity: { name }, count: 1 })));
   return { frames, commanders };
 }

@@ -196,8 +196,8 @@ export class Duel {
       if (this.healOnStack) return answer({ type: "chooseAction", output: { type: "pass", exhaustStack: false } });
       this.heal = null;
     }
-    const seat = this.zone(this.me?.id, "command")?.cards.find((c) => isVisible(c) && isSeatCard(c.identity.name));
-    const mine = p.input.actions.find((a) => a.type === "activateAbility" && a.cardId === seat?.id);
+    const seats = this.zone(this.me?.id, "command")?.cards.filter((c) => isVisible(c) && isSeatCard(c.identity.name)).map((c) => c.id) ?? [];
+    const mine = p.input.actions.find((a) => a.type === "activateAbility" && seats.includes(a.cardId));
     if (!mine) return p;
     if (this.heal === "asked") { this.heal = "used"; return answer({ type: "chooseAction", output: { type: "act", actionId: mine.id } }); }
     this.healId = mine.id;
