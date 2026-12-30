@@ -137,7 +137,7 @@ function renderSelect() {
   const el = $("#select");
   if (coop ? coop.choosingPlane : ui.choosingPlane) { el.innerHTML = planeChoice(CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0]); return; }
   const ch = CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0];
-  const slots = CHARACTERS.map((c) => {
+  const slots = CHARACTERS.filter((c) => !c.retired).map((c) => {
     const art = artCrop(c.portrait.name, c.portrait.set);
     return `<button class="slot ${c.id === ch.id ? "on" : ""} ${c.playable ? "" : "locked"} c-${c.color}" data-do="pick" data-id="${c.id}" ${c.playable ? "" : "disabled"}>
       <span class="ring">${art ? `<img src="${esc(art)}" alt="">` : `<i>${MANA_GLYPH[c.color[0]]}</i>`}${c.playable ? "" : `<b class="lock">🔒</b>`}</span>
@@ -324,6 +324,12 @@ function actionsFor(cardId: string): AvailableAction[] {
   if (!p || p.input.type !== "chooseAction") return [];
   return p.input.actions.filter((a) => (a.type === "undoMana" ? a.cardId === cardId : (a as any).cardId === cardId));
 }
+/** "Pay 1 life" for a card that is then sacrificed as well (Wooded Foothills): Forge asks twice, the game once. */
+function payAndSacrifice(p: Prompt) {
+  const name = p.sourceCard?.identity.name;
+  return p.input.type === "chooseBoolean" && !!name && /^Pay \d+ life$/i.test(p.input.presentation.title) && /Pay \d+ life, Sacrifice this/i.test(cardInfo(name)?.text ?? "") ? name : null;
+}
+let agreedFor: string | null = null; // the card whose sacrifice was agreed to together with the life
 /** Questions with a single sensible answer, which the game gives itself: one option, the order of simultaneous triggers. */
 function isNoChoice(p: Prompt) {
   const i = p.input;
@@ -406,6 +412,9 @@ function autoRespond() {
     else if (ui.payTries === 3) toast(`Couldn't pay ${p.input.manaCost} for ${p.input.cardName} automatically: tap lands yourself, or cancel.`);
   }
   if (p.input.type !== "payManaCost") ui.payKey = ui.payOnce = "";
+  const agreed = agreedFor;
+  agreedFor = null;
+  if (agreed && p.input.type === "chooseBoolean" && p.sourceCard?.identity.name === agreed && p.input.presentation.title === `Sacrifice ${agreed}`) return void setTimeout(() => send({ type: "chooseBoolean", output: { type: "decision", value: true } }));
   // "Choose one" of one (Forge asks which counter Tidepool Vial gives): no choice at all
   const noChoice = p.input;
   if (isNoChoice(p)) return void setTimeout(() => {
@@ -437,7 +446,9 @@ function autoRespond() {
   }
   if (p.input.type === "revealCards" && !(duel.view.turn === 1 && duel.view.step === "untap")) {
     const i = p.input;
-    if (i.cards.length) {
+    // (your whole library, shown around every search of it: the search itself shows what can be found)
+    if (i.cards.length > 3 && i.cards.length === duel.zone(duel.me!.id, "library")?.count) { /* nothing to show */ }
+    else if (i.cards.length) {
       const now = ui.shown = { title: i.presentation.title, from: p.sourceCard?.identity.name ?? "", cards: i.cards.map((c) => cardHtml({ ...c, visibility: "visible" } as CardView, "", 110)).join("") };
       setTimeout(() => { if (ui.shown === now) { ui.shown = null; renderModal(); } }, 2200 + 600 * Math.min(i.cards.length, 7));
     } else if (i.presentation.title) toast(i.presentation.title);
@@ -1048,7 +1059,8 @@ function promptBar(): string {
         `<button class="btn primary" data-do="keep">Keep</button><button class="btn" data-do="mulligan">Mulligan</button>`);
     case "chooseBoolean": {
       const why = i.presentation.description ?? i.presentation.text;
-      return bar(`<b>${esc(pretty(i.presentation.title))}</b>${why ? `<small>${esc(pretty(why))}</small>` : ""}`,
+      const both = payAndSacrifice(p);
+      return bar(`<b>${esc(pretty(i.presentation.title))}${both ? ` and sacrifice ${esc(both)}` : ""}</b>${why ? `<small>${esc(pretty(why))}</small>` : ""}`,
         `<button class="btn primary" data-do="bool" data-v="1">${esc(i.confirmLabel || "Yes")}</button><button class="btn" data-do="bool" data-v="0">${esc(i.denyLabel || "No")}</button>`);
     }
     case "chooseFromSelection": {
@@ -1675,7 +1687,9 @@ document.addEventListener("click", (ev) => {
       case "putBack": return send({ type: "mulliganPutBack", output: { type: "mulliganPutBackDecision", cardIds: [...ui.putBack] } });
       case "keep": return send({ type: "mulligan", output: { type: "mulliganDecision", keep: true } });
       case "mulligan": return send({ type: "mulligan", output: { type: "mulliganDecision", keep: false } });
-      case "bool": return send({ type: "chooseBoolean", output: { type: "decision", value: doEl.dataset.v === "1" } });
+      case "bool":
+        agreedFor = doEl.dataset.v === "1" && P() ? payAndSacrifice(P()!) : null;
+        return send({ type: "chooseBoolean", output: { type: "decision", value: doEl.dataset.v === "1" } });
       case "pickOption": return send({ type: "chooseFromSelection", output: { type: "selectionDecision", chosenIndices: Number(doEl.dataset.v) < 0 ? [] : [Number(doEl.dataset.v)] } });
       case "selection": {
         const chosen = [...document.querySelectorAll<HTMLInputElement>('#modal input[name="sel"]:checked')].map((x) => Number(x.value));

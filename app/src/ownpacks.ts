@@ -102,6 +102,7 @@ export const OWN_CARDS: Record<string, OwnCards> = {
     ],
   },
   // the pack: werewolves that turn when a turn passes without spells
+  // (Arlinn: only for runs begun before Wrenn and Six took their place)
   arlinn: {
     signature: [["Duskwatch Recruiter", 2], ["Village Messenger", 2], ["Immerwolf", 2], ["Kruin Outlaw", 1], ["Huntmaster of the Fells", 1]],
     lands: [["Taiga", 2]],
@@ -111,6 +112,19 @@ export const OWN_CARDS: Record<string, OwnCards> = {
       "Somberwald Vigilante", "Reckless Waif", "Briarpack Alpha", "Wolfir Avenger", "Strangleroot Geist", "Daybreak Ranger", "Instigator Gang",
       "Geier Reach Bandit", "Wolfir Silverheart", "Kruin Outlaw", "Wolfbitten Captive", "Lightning Bolt", "Brimstone Volley", "Geistflame",
       "Prey Upon", "Colossal Might", "Ranger's Guile", "Rancor", "Moonlight Hunt", "Full Moon's Rise",
+    ],
+  },
+  // the dryad and her tree: landfall, and everything that puts more lands onto the battlefield
+  wrenn: {
+    signature: [["Plated Geopede", 2], ["Brushfire Elemental", 2], ["Harrow", 2], ["Mina and Denn, Wildborn", 1], ["Omnath, Locus of Rage", 1]],
+    lands: [["Taiga", 2], ["Wooded Foothills", 2]],
+    pack: [
+      "Plated Geopede", "Akoum Hellhound", "Snapping Gnarlid", "Makindi Sliderunner", "Valakut Predator", "Grazing Gladehart", "Territorial Scythecat",
+      "Scythe Leopard", "Springbloom Druid", "Farhaven Elf", "Wood Elves", "Sakura-Tribe Elder", "Canopy Baloth", "Territorial Baloth",
+      "Brushfire Elemental", "Grove Rumbler", "Tunneling Geopede", "Skyclave Geopede", "Baloth Woodcrasher", "Vinelasher Kudzu",
+      "Tireless Tracker", "Courser of Kruphix", "Oracle of Mul Daya", "Ramunap Excavator", "Wayward Swordtooth", "Geode Rager",
+      "Phylath, World Sculptor", "Radha, Heart of Keld", "Lightning Bolt", "Burst Lightning", "Searing Blaze", "Harrow", "Explore", "Cultivate",
+      "Adventuring Gear", "Zendikar's Roil",
     ],
   },
   // the conclave: tokens, and spells that make another of the best one

@@ -20,7 +20,7 @@ import { OnlineLink, inviteBase, type LineState } from "./online.ts";
 /** A place at the table, in the engine's order: host, friend, enemy, enemy. */
 export interface CoopSeat { name: string; team: 0 | 1; life: number; art: { name: string; set: string } }
 /** Both pages must be the same version of the game: raise it when the messages change. */
-const PROTOCOL = 4;
+const PROTOCOL = 5;
 const HOST = 0, FRIEND = 1;
 
 export type Msg =

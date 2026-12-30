@@ -171,7 +171,7 @@ export function suggestDeck(pool: CardCounts, minDeck: number, color: string, si
     fill([...color, [...COLORS].filter((x) => !color.includes(x)).sort((a, b) => worth(b) - worth(a))[0]]);
   }
   if (color.length > 1) for (const [name, k] of pool) {
-    const makes = isLandCard(name) && !isBasic(name) ? BASICS.filter((b) => cardInfo(name)!.type.includes(b.name)) : [];
+    const makes = isLandCard(name) && !isBasic(name) ? BASICS.filter((b) => (cardInfo(name)!.type + (cardInfo(name)!.text.match(/Search your library for an? (\w+ or \w+) card/)?.[1] ?? "")).includes(b.name)) : []; // (Wooded Foothills too)
     if (makes.length > 1 && makes.every((b) => color.includes(b.color))) deck.set(name, Math.min(k, MAX_COPIES));
   }
   for (const [name, k] of suggestLands(deck, minDeck, color)) if (k) deck.set(name, k);

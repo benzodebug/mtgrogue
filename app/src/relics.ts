@@ -141,6 +141,15 @@ export const RELICS: Record<string, Relic> = {
     ],
     glyph: "☾",
   },
+  restless_taproot: {
+    id: "restless_taproot", name: "Restless Taproot", rarity: "S",
+    text: "Landfall: whenever a land enters under your control, your opponent loses 1 life.",
+    script: [
+      "T:Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield | ValidCard$ Land.YouCtrl | TriggerZones$ Command | Execute$ TrigDrain | TriggerDescription$ Landfall: whenever a land enters under your control, your opponent loses 1 life.",
+      "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1",
+    ],
+    glyph: "⚘",
+  },
   conclave_seedpod: {
     id: "conclave_seedpod", name: "Conclave Seedpod", rarity: "S",
     text: "You start each duel with a 1/1 Saproling.",

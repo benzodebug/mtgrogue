@@ -144,7 +144,7 @@ try {
       done++;
       continue;
     }
-    if ((await evalJs(STEP))?.state === "over") break;
+    if ((await evalJs(`(() => { const q = ${PROMPT}; return q && ${CASE.want}.test(q.src ?? "") && !${JSON.stringify([...seen])}.includes(q.id) ? { state: "mine" } : (${STEP.trim().replace(/;$/, "")}); })()`))?.state === "over") break;
     await sleep(80);
   }
   console.log("other questions:", Object.keys(other).join(" | ") || "none");

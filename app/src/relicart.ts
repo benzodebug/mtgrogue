@@ -14,6 +14,7 @@ export const RELIC_ART: Record<string, Art> = {
   paper_lantern: art("Reito Lantern", "CNS"),
   ringmasters_whip: art("Whip of Erebos", "DSC"),
   moon_worn_collar: art("Wolfir Silverheart", "AVR"),
+  restless_taproot: art("Khalni Heart Expedition", "ZEN"),
   conclave_seedpod: art("Selesnya Signet", "PLST"),
   cracked_chalice: art("Chalice of Life", "INR"),
   overcharged_coil: art("Izzet Signet", "FRC"),

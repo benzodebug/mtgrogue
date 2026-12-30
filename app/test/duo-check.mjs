@@ -18,6 +18,7 @@ const TESTS = {
   meren: { deck: [["Fume Spitter", 10], ["Meren of Clan Nel Toth", 8], ["Swamp", 6], ["Forest", 6]], play: ["Meren of Clan Nel Toth", "Fume Spitter"], use: "Fume Spitter" },
   reveal: { as: "liliana", deck: [["Ghoulraiser", 9], ["Screeching Skaab", 7], ["Swamp", 9], ["Island", 5]], play: ["Screeching Skaab", "Ghoulraiser"] }, // (the Skaab puts Zombies into the graveyard, so it doesn't take a fight)
   nahiri: { deck: [["Bonesplitter", 5], ["Vulshok Morningstar", 5], ["Loxodon Warhammer", 4], ["Plains", 16]], play: [] },
+  wrenn: { deck: [["Plated Geopede", 8], ["Wooded Foothills", 8], ["Mountain", 7], ["Forest", 7]], play: ["Plated Geopede"] },
   zegana: { deck: [["Experiment One", 9], ["Cloudfin Raptor", 9], ["Island", 6], ["Forest", 6]], play: ["Experiment One", "Cloudfin Raptor"] },
 };
 const server = spawn(process.execPath, ["launcher/serve.mjs", String(PORT)], { stdio: "ignore", env: { ...process.env, RW_NO_OPEN: "1" } });
@@ -45,6 +46,7 @@ try {
     const T = TESTS[who];
     await js(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
     await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
+    if (who === "wrenn") { await js(`document.querySelector('[data-do="pick"][data-id="wrenn"]').click()`); await sleep(1500); await shot("wrenn-select"); check(!(await js(`!!document.querySelector('[data-do="pick"][data-id="arlinn"]')`)), "Arlinn isn't offered any more"); }
     await js(`document.querySelector('[data-do="pick"][data-id="${T.as ?? who}"]').click(); document.querySelector('[data-do="begin"]').click(); document.querySelector('[data-do="startPlane"]').click()`);
     await until("!!window.__rw.run()");
     await js(`(() => { const r = window.__rw.run(); r.queue = []; r.step = 0; r.planeId = "innistrad"; r.life = r.maxLife = 60; r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 60, cutCards: 3, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; r.collection = ${JSON.stringify(T.deck.slice(0, 2))}; r.deck = ${JSON.stringify(T.deck)}; localStorage.setItem("rw.run2", JSON.stringify(r)); window.__old = 1; location.reload(); })()`);
@@ -76,6 +78,12 @@ try {
         check(!/Reveal|reveal/.test(s.type), `cards are shown (${s.shown}) and play goes on (${s.type})`); await shot("reveal");
         check(await until("!window.__rw.ui.shown && document.querySelector('#modal').hidden", 9000), "and they leave by themselves"); done = true; break;
       }
+      if (who === "wrenn" && s.type === "chooseCards" && await js(`(() => { const e = document.querySelector("#modal [data-pickid]"); if (!e) return false; e.click(); return true; })()`)) { await sleep(300); await js(`document.querySelector('[data-do="cards"]:not([disabled])')?.click()`); continue; } // the land a Foothills finds
+      if (who === "wrenn") { // a Foothills played and cracked: two lands, two lost life, a Geopede grown twice
+        const w = await js(`(() => { const d = window.__rw.duel, v = d.view, foe = v.players.find((x) => x.id !== d.me.id), g = (d.zone(d.me.id, "battlefield")?.cards ?? []).filter((c) => c.identity?.name === "Plated Geopede").map((c) => Number(c.power)); return { foe: foe.life, big: Math.max(0, ...g) }; })()`);
+        seen.foe = Math.max(seen.foe ?? 0, w.foe); seen.low = w.foe; seen.big = Math.max(seen.big ?? 0, w.big);
+        if (seen.big >= 5) { check(seen.low < seen.foe, `landfall: the enemy went from ${seen.foe} to ${seen.low}, a Geopede grew to ${seen.big} with a cracked Foothills`); check([...seen.questions].join() === "Pay 1 life" && !(await js("!!window.__rw.ui.shown")), `one question for a Foothills: ${[...seen.questions].join(" | ")}`); await shot("wrenn"); done = true; break; }
+      }
       if (s.over) { console.log(`        ${who}: the duel ended on turn ${s.turn}`); break; }
       if (["chooseFromSelection", "chooseBoolean"].includes(s.type) && s.title && s.asked) seen.questions.add(s.title);
       if (who === "yuriko" && swapped && s.board.some(([n]) => n === T.fight)) { check(true, `ninjutsu: ${T.fight} is on the table, ${swapped} went back`); check(s.hand.includes("Changeling Outcast"), "the attacker is back in the hand"); await shot("yuriko-after"); done = true; break; }
@@ -98,6 +106,7 @@ try {
         const out = new Set((d.zone(d.me.id, "battlefield")?.cards ?? []).map((c) => c.identity?.name)), lands = cards.filter((y) => y.c.types.includes("Land") && inHand.has(y.c.id));
         let x = main ? lands.find((y) => !out.has(y.c.identity.name)) ?? lands[0] : null; // both colours first
         ${T.fight ? `if (my && /Blockers/.test(v.step)) { x = find(${JSON.stringify(T.fight)}); if (x) { x.el.click(); return "NINJA"; } }` : ""}
+        ${who === "wrenn" ? `if (main && !x && (out.has("Plated Geopede") || !out.has("Mountain") || !out.has("Forest"))) x = find("Wooded Foothills", false);` : ""}
         ${T.use ? `if (main && meren) x ??= find(${JSON.stringify(T.use)}, false);` : ""}
         if (main && !x) for (const n of ${JSON.stringify(T.play)}) if (n !== "Ghoulraiser" || (d.zone(d.me.id, "graveyard")?.cards ?? []).some((c) => /Ghoulraiser|Skaab/.test(c.identity?.name ?? ""))) x ??= find(n); // (it needs a Zombie in the graveyard)
         if (x && once(x)) { x.el.click(); document.querySelector(".menu button")?.click(); return x.c.identity.name; }

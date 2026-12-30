@@ -28,6 +28,8 @@ export interface Character {
   /** Their own booster and the cards it's made of (ownpacks.ts). */
   pack: { name: string; cards: string[] };
   playable: boolean;
+  /** Replaced by another character: not offered any more, but runs begun with them go on. */
+  retired?: boolean;
 }
 
 export const AJANI_STARTER: Decklist = { ...WHITE_TEST_DECK, name: "Ajani's Pride" };
@@ -116,6 +118,17 @@ export const CHARACTERS: Character[] = [
     playable: true,
   },
   {
+    id: "wrenn", name: "Wrenn and Six", color: "RG", colorName: "Red · Green",
+    tagline: "The Dryad and the Tree",
+    blurb: "Every step takes root. Each land that enters wakes your elementals, feeds your beasts and burns the rival, so never stop planting.",
+    portrait: { name: "Wrenn and Six", set: "MH1" },
+    deck: null, starterRelic: RELICS.restless_taproot,
+    signature: OWN_CARDS.wrenn.signature, lands: OWN_CARDS.wrenn.lands!,
+    pack: { name: "Landfall booster", cards: OWN_CARDS.wrenn.pack },
+    playable: true,
+  },
+  {
+    // (replaced by Wrenn and Six, user, 2026-12-30)
     id: "arlinn", name: "Arlinn", color: "RG", colorName: "Red · Green",
     tagline: "The Moon's Own",
     blurb: "Hold your spells for a turn and night falls: your werewolves turn, and the hunt begins. Strike before the rival brings back the day.",
@@ -123,7 +136,7 @@ export const CHARACTERS: Character[] = [
     deck: null, starterRelic: RELICS.moon_worn_collar,
     signature: OWN_CARDS.arlinn.signature, lands: OWN_CARDS.arlinn.lands!,
     pack: { name: "Moonrise booster", cards: OWN_CARDS.arlinn.pack },
-    playable: true,
+    playable: false, retired: true,
   },
   {
     id: "trostani", name: "Trostani", color: "GW", colorName: "Green · White",
