@@ -59,7 +59,7 @@ const DEMONLORD_PACT: Relic = {
 };
 
 // ---- rewards ------------------------------------------------------------------------------------------------------
-// normal: a booster + a curated pick; elite: a premium booster + a stronger pick + a relic (guaranteed);
+// normal: a booster + a curated pick; elite: a premium booster + a stronger pick; both a relic (run.ts RELIC_ODDS);
 // boss: gold here, its card pick and relic in the plane's bossReward step (rewards.boss / rewards.bossRelics)
 const COMMON: RewardConfig = { gold: [18, 26], pack: "normal", curated: "normal" };
 const ELITE: RewardConfig = { gold: [42, 55], pack: "elite", curated: "elite", relic: "elite" };

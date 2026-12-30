@@ -61,7 +61,7 @@ export interface PlaneRewards {
   highlights: string[];
   /** Per boss id. */
   boss: Record<string, BossCards>;
-  /** Elite victories always give one of these; bosses one of theirs (per boss id). Events and shops use relicPool. */
+  /** The rare relics (elites and bosses give one now and then) and the legendary ones (per boss id): run.ts RELIC_ODDS. Everything else uses relicPool. */
   eliteRelics: Relic[];
   bossRelics: Record<string, Relic[]>;
 }

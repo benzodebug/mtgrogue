@@ -16,7 +16,7 @@ const STEP = fs.readFileSync("test/browser-duel.mjs", "utf8").match(/const STEP 
 const TESTS = {
   yuriko: { deck: [["Changeling Outcast", 10], ["Ninja of the Deep Hours", 8], ["Island", 6], ["Swamp", 6]], play: ["Changeling Outcast"], fight: "Ninja of the Deep Hours" },
   meren: { deck: [["Fume Spitter", 10], ["Meren of Clan Nel Toth", 8], ["Swamp", 6], ["Forest", 6]], play: ["Meren of Clan Nel Toth", "Fume Spitter"], use: "Fume Spitter" },
-  reveal: { as: "liliana", deck: [["Ghoulraiser", 12], ["Festering Goblin", 6], ["Swamp", 12]], play: ["Festering Goblin", "Ghoulraiser"] },
+  reveal: { as: "liliana", deck: [["Ghoulraiser", 9], ["Screeching Skaab", 7], ["Swamp", 9], ["Island", 5]], play: ["Screeching Skaab", "Ghoulraiser"] }, // (the Skaab puts Zombies into the graveyard, so it doesn't take a fight)
   nahiri: { deck: [["Bonesplitter", 5], ["Vulshok Morningstar", 5], ["Loxodon Warhammer", 4], ["Plains", 16]], play: [] },
   zegana: { deck: [["Experiment One", 9], ["Cloudfin Raptor", 9], ["Island", 6], ["Forest", 6]], play: ["Experiment One", "Cloudfin Raptor"] },
 };
@@ -99,7 +99,7 @@ try {
         let x = main ? lands.find((y) => !out.has(y.c.identity.name)) ?? lands[0] : null; // both colours first
         ${T.fight ? `if (my && /Blockers/.test(v.step)) { x = find(${JSON.stringify(T.fight)}); if (x) { x.el.click(); return "NINJA"; } }` : ""}
         ${T.use ? `if (main && meren) x ??= find(${JSON.stringify(T.use)}, false);` : ""}
-        if (main && !x) for (const n of ${JSON.stringify(T.play)}) x ??= find(n);
+        if (main && !x) for (const n of ${JSON.stringify(T.play)}) if (n !== "Ghoulraiser" || (d.zone(d.me.id, "graveyard")?.cards ?? []).some((c) => /Ghoulraiser|Skaab/.test(c.identity?.name ?? ""))) x ??= find(n); // (it needs a Zombie in the graveyard)
         if (x && once(x)) { x.el.click(); document.querySelector(".menu button")?.click(); return x.c.identity.name; }
         document.querySelector(".promptbar .btn.primary")?.click(); return "pass";
       })()`);

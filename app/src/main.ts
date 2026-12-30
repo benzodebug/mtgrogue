@@ -819,9 +819,11 @@ function halfName(ownerId: string) {
   return seat ? `<span class="half-name ${duel.isFriend(ownerId) === duel.myTurn ? "now" : ""}">${esc(ownerId === duel.me?.id ? "You" : seat.name)}</span>` : "";
 }
 function rowHtml(cards: Visible[], cls: string, empty: string) {
-  return `<div class="row ${cls}" style="--n:${Math.max(cards.length, 1)}" data-empty="${esc(empty)}">${cards.map(permHtml).join("")}</div>`;
+  return `<div class="row ${cls}${cards.length > 7 ? " crowd" : ""}" style="--n:${Math.max(cards.length, 1)};--x:${cards.reduce((n, c) => n + peekOf(c.attachmentIds.length) * c.attachmentIds.length, 0).toFixed(2)}" data-empty="${esc(empty)}">${cards.map(permHtml).join("")}</div>`;
 }
 
+/** How far each attached card sticks out from under its host, in card widths. */
+const peekOf = (n: number) => (n ? Math.min(0.24, 0.34 / n) : 0);
 function permHtml(c: Visible) {
   const classes = ["perm"];
   if (c.tapped) classes.push("tapped");
@@ -843,7 +845,7 @@ function permHtml(c: Visible) {
   // take up layout space, so the other cards stay put; together they stay clear of the phase names). Each is the attached card itself (data-card), so its own
   // abilities can be activated (Firebreathing's {R}: +1/+0), it can be targeted (Disenchant), and it previews on hover.
   const attached = c.attachmentIds.map((id) => duel.card(id)).filter((x): x is Visible => !!x);
-  const peek = attached.length ? Math.min(0.24, 0.34 / attached.length) : 0; // how far each sticks out, in card widths
+  const peek = peekOf(attached.length);
   const under = attached.map((a, i) =>
     `<div class="att-card ${interactionClass(a)} ${targetedByAi(a.id)}" data-card="${esc(a.id)}"${aimOf(a.id)} style="--i:${i + 1}">${cardHtml(a)}</div>`).join("");
   // two against two: whom it attacks, as a small portrait

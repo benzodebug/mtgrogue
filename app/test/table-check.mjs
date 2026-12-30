@@ -112,6 +112,27 @@ try {
   check(!mixed && !!seen.shot, `artifacts and enchantments lie beside the lands ${mixed}`);
   check(![...windows].some((w) => !/ cleanup chooseCards: Discard/.test(w) && /P1P1|Pridemate/.test(w)), `windows that opened: ${[...windows].join(" | ") || "none"}`);
   if (!seen.shot) await shot("board");
+  // a crowded table: rows filled up with copies of the cards that are there, all tapped and attacking
+  for (const [w, h] of [[1900, 946], [1500, 855], [1280, 720]]) {
+    await size(w, h); await sleep(300);
+    const wide = await js(`(() => {
+      const bad = [], sizes = [], field = document.querySelector(".field.mine"), f = field.getBoundingClientRect();
+      const top = () => Math.round(document.querySelector(".half.mine .row.lands").getBoundingClientRect().top + document.querySelector(".half.mine .row.lands").getBoundingClientRect().height / 2), was = top();
+      for (const kind of ["creatures", "lands"]) for (const n of [7, 8, 10, 12, 16]) {
+        const row = document.querySelector(".half.mine .row." + kind), one = row.querySelector(".perm") ?? document.querySelector(".field.mine .perm");
+        if (!one) return JSON.stringify({ bad: ["no card to copy"] });
+        const copy = one.cloneNode(true); copy.classList.add("tapped"); copy.classList.toggle("attacking", kind === "creatures"); copy.style.transition = "none";
+        row.replaceChildren(...Array.from({ length: n }, () => copy.cloneNode(true))); row.style.setProperty("--n", n); row.style.setProperty("--x", n * (Number(copy.style.getPropertyValue("--peek")) || 0) * (Number(copy.style.getPropertyValue("--att")) || 0)); row.classList.toggle("crowd", n > 7);
+        const r = [...row.querySelectorAll(".perm > .card")].map((e) => e.getBoundingClientRect()), left = Math.min(...r.map((x) => x.left)), right = Math.max(...r.map((x) => x.right));
+        sizes.push(kind[0] + n + ":" + Math.round(r[0].height));
+        if (left < f.left - 14 || right > f.right + 14) bad.push(kind + " " + n + ": " + Math.round(left - f.left) + " to " + Math.round(right - f.right));
+        if (Math.abs(top() - was) > 1) bad.push(kind + " " + n + ": the rows moved " + (top() - was));
+      }
+      return JSON.stringify({ bad, sizes, field: Math.round(f.width) });
+    })()`);
+    check(JSON.parse(wide).bad.length === 0, `a crowded table fits ${w}x${h}: ${wide}`);
+    await shot(`crowd-${w}`);
+  }
   console.log(problems.length ? `${problems.length} PROBLEMS\n${problems.join("\n")}` : "table OK");
   exit = problems.length ? 2 : 0;
   ws.close();

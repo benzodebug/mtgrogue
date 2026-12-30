@@ -145,9 +145,17 @@ function invariants(r: any, where: string) {
 }
 
 const RW = await import("../src/rewards.ts");
-const rstat = { packCards: 0, packTheme: 0, rarity: new Map<string, number>(), curated: 0, curatedTheme: 0, eliteRelics: 0, bossRelics: 0, bossOffers: 0 };
+const rstat = { packCards: 0, packTheme: 0, rarity: new Map<string, number>(), curated: 0, curatedTheme: 0, relics: { common: {}, elite: {}, boss: {} } as Record<string, Record<string, number>>, none: 0, bossOffers: 0 };
+/** Which rarity a won relic is, from this plane's pools; it must be one this kind of enemy gives. */
+function checkWonRelic(tag: string, p: any, kind: "common" | "elite" | "boss", id: string, bossId = "") {
+  const has = (l: any[]) => (l ?? []).some((x) => x.id === id), usual = PLANES.flatMap((x: any) => [...x.relicPool, ...x.shop.relics]);
+  const rar = has(p.rewards.bossRelics[bossId]) ? "L" : has(p.rewards.eliteRelics) ? "R" : usual.find((x: any) => x.id === id)?.rarity ?? "?";
+  if (!(R.RELIC_ODDS[kind] as any)[rar]) fail(`${tag}: ${kind} enemy gave ${id} (${rar})`);
+  inc2(rstat.relics[kind], rar);
+}
+const inc2 = (o: Record<string, number>, k: string) => { o[k] = (o[k] ?? 0) + 1; };
 /** The rewards a won fight queued: what its configuration promises, in the player's colours, nothing invalid. */
-function checkFightRewards(tag: string, r: any, cfg: any, tier: string, added: any[], relics0: number, id: string[], p: any) {
+function checkFightRewards(tag: string, r: any, cfg: any, tier: string, added: any[], relics0: number, id: string[], p: any, fromEvent: boolean) {
   const packs = added.filter((x) => x.kind === "pack"), cur = added.filter((x) => x.kind === "reward"), rel = added.filter((x) => x.kind === "relic");
   const theme = (n: string) => RW.fitsTheme(n, p.rewards.types, p.rewards.mechanics);
   const ok = (n: string, what: string) => {
@@ -178,13 +186,12 @@ function checkFightRewards(tag: string, r: any, cfg: any, tier: string, added: a
       if (packs[0] && c.offer.some((n: string) => packs[0].cards.includes(n))) fail(`${tag}: curated offer repeats a pack card`);
     }
   }
-  const want = cfg.relic === "elite" ? 1 : 0;
-  if (rel.length !== want || r.relics.length - relics0 !== want) fail(`${tag}: ${tier} fight gave ${rel.length} relics (want ${want})`);
-  for (const x of rel) {
-    const fromPool = p.rewards.eliteRelics.some((e: any) => e.id === x.id);
-    if (!fromPool && p.rewards.eliteRelics.some((e: any) => !r.relics.slice(0, relics0).includes(e.id))) fail(`${tag}: elite relic ${x.id} not from the elite pool`);
-    rstat.eliteRelics++;
-  }
+  // one relic after every ordinary and elite fight; none from a boss (it comes with the boss's pick) or from an event's fight
+  const kind = tier === "elite" ? "elite" : "common", want = tier === "boss" || fromEvent ? 0 : 1;
+  const left = [...p.relicPool, ...p.shop.relics, ...(kind === "elite" ? p.rewards.eliteRelics : [])].some((x: any) => (R.RELIC_ODDS[kind] as any)[x.rarity] && !r.relics.slice(0, relics0).includes(x.id));
+  if (want && !rel.length && !left) rstat.none++;
+  else if (rel.length !== want || r.relics.length - relics0 !== want) fail(`${tag}: ${tier} fight gave ${rel.length} relics (want ${want})`);
+  for (const x of rel) checkWonRelic(tag, p, kind, x.id);
 }
 
 const { ERA_SETS, START } = await import("../src/startpacks.ts");
@@ -279,9 +286,9 @@ for (let i = 0; i < runs; i++) {
           const id = RW.identityOf(R.deckOf(r));
           if (h.offer.length !== 3 - fewer(r)) fail(`${tag}: boss pick has ${h.offer.length} cards`);
           for (const n of h.offer) if (!RW.fitsIdentity(n, id) || /Planeswalker/.test(cardInfo(n)?.type ?? "")) fail(`${tag}: boss card ${n} doesn't fit ${id.join("")}`);
-          const nx = r.queue[1], pool = R.planeOf(r).rewards.bossRelics[h.from] ?? [];
+          const nx = r.queue[1];
           if (nx?.kind !== "relic" || nx.tier !== "boss") fail(`${tag}: no boss relic after the boss pick`);
-          else { rstat.bossRelics++; if (!pool.some((x: any) => x.id === nx.id)) fail(`${tag}: boss relic ${nx.id} not from ${h.from}'s pool`); }
+          else checkWonRelic(tag, R.planeOf(r), "boss", nx.id, h.from);
           if (r.queue.filter((x: any) => x.kind === "relic" && x.tier === "boss").length !== 1) fail(`${tag}: more than one boss relic`);
         }
         if (h.style === "event" && h.offer.length < 3 - fewer(r)) fail(`${tag}: event ${h.from} offers only ${h.offer.length} cards (${h.title})`);
@@ -362,8 +369,9 @@ for (let i = 0; i < runs; i++) {
       if (r.fight.elite) tally.elite++;
       const f = r.fight, q0 = r.queue.length, relics0 = r.relics.length, id = RW.identityOf(R.deckOf(r)), p = R.planeOf(r);
       const enemy = enemyById(f.enemyId)!;
+      const fromEvent = f.fromEvent;
       R.finishFight(r, won, won ? Math.max(1, Math.floor(r.life * (0.3 + rand() * 0.7))) : 0);
-      if (won) checkFightRewards(tag, r, f.reward, enemy.tier, r.queue.slice(q0), relics0, id, p);
+      if (won) checkFightRewards(tag, r, f.reward, enemy.tier, r.queue.slice(q0), relics0, id, p, fromEvent);
       continue;
     }
     if (r.node.kind === "choice" && !r.node.done) { R.chooseRoute(r, rand() < 0.5); continue; }
@@ -405,7 +413,13 @@ for (const [n, g] of shopStat.byPlane) console.log(`  gold on arrival at the sho
 console.log("pending screens:", Object.fromEntries(tally.pend));
 console.log("relics gained (tier:id):", Object.fromEntries(tally.bossOpt));
 console.log("pack rarities:", Object.fromEntries([...rstat.rarity].sort()));
-console.log(`plane theme: ${Math.round((100 * rstat.packTheme) / rstat.packCards)}% of pack cards, ${Math.round((100 * rstat.curatedTheme) / rstat.curated)}% of curated cards; ${rstat.eliteRelics} elite relics, ${rstat.bossOffers} boss picks, ${rstat.bossRelics} boss relics`);
+console.log(`plane theme: ${Math.round((100 * rstat.packTheme) / rstat.packCards)}% of pack cards, ${Math.round((100 * rstat.curatedTheme) / rstat.curated)}% of curated cards; ${rstat.bossOffers} boss picks`);
+for (const [kind, got] of Object.entries(rstat.relics)) {
+  const n = Object.values(got).reduce((a, b) => a + b, 0), odds = R.RELIC_ODDS[kind as "boss"] as Record<string, number>;
+  console.log(`relics from ${kind} enemies: ${n}, ${Object.keys(odds).map((k) => `${k} ${Math.round((100 * (got[k] ?? 0)) / n)}% (odds ${Math.round(100 * odds[k])}%)`).join(", ")}`);
+  if (n > 300) for (const k of Object.keys(odds)) if (Math.abs((got[k] ?? 0) / n - odds[k]) > 0.1) fail(`${kind} enemies: ${k} relics are off their odds`);
+}
+console.log(`fights without a relic because all were owned: ${rstat.none}`);
 console.log(`reward fit: ${Math.round((100 * fit.onColour) / fit.cards)}% of offered cards in the character's colour; ${Math.round((100 * fit.offersWithOne) / fit.offers)}% of offers have at least one`);
 console.log(fails ? `\n${fails} FAILURES` : "\nall checks passed");
 process.exit(fails ? 1 : 0);

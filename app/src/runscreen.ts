@@ -13,6 +13,7 @@ import type { StepKind, RewardConfig } from "./planes/types.ts";
 import { enemyLife, easeOf, PLAYER,
   run, planeOf, collectionOf, deckOf, fightEnemy, eventOf, eventChoices, chooseEvent, chooseRoute, takeReward, resolvePick,
   pickable, buy, leaveShop, choosePlane, ackText, ackPack, ackDeck, ackRelic, openingPacks, deckSizeOk, minDeckOf, filledDeck, setDeck, type Run, type Pending, type ShopFull, headStartText,
+  RELIC_ODDS,
 } from "./run.ts";
 import type { PackWrap } from "./startpacks.ts";
 import { tokenPrints } from "./tokens.ts";
@@ -230,7 +231,7 @@ export class RunScreen {
           <div class="enc-tags">${this.tierTag(e, o.elite)}${this.dots(e.difficulty)}</div>
           <h3>${foes.map((x) => esc(x.name)).join(" <small>and</small> ")}</h3><p class="enc-title">${foes.map((x) => esc(x.title)).join(" · ")}</p>
           <p>${esc(e.blurb)}</p>
-          <ul class="route-facts"><li>${foes.reduce((n, x) => n + enemyLife(x, easeOf(r, x).lifeDelta), 0)} life${e2 ? " together" : ""} · ${foes.map((x) => esc(x.archetype)).join(" · ")}</li><li>${esc(headStartText(e))}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw))}</li>${foes.map((x) => x.signature ? `<li>${esc(x.signature.name)}: ${esc(x.signature.text)}</li>` : "").join("")}</ul>
+          <ul class="route-facts"><li>${foes.reduce((n, x) => n + enemyLife(x, easeOf(r, x).lifeDelta), 0)} life${e2 ? " together" : ""} · ${foes.map((x) => esc(x.archetype)).join(" · ")}</li><li>${esc(headStartText(e))}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw, o.elite))}</li>${foes.map((x) => x.signature ? `<li>${esc(x.signature.name)}: ${esc(x.signature.text)}</li>` : "").join("")}</ul>
           ${theirs ? this.voteNote(`${mate!.name} wants this path.`) : ""}
           <button class="btn ${o.elite ? "danger" : "primary"} big" data-run="route" data-elite="${o.elite ? 1 : 0}" ${mine ? "disabled" : ""}>${mine ? "Your choice" : o.elite ? "Take the elite path" : "Take the safer path"}</button>
         </div>
@@ -240,11 +241,12 @@ export class RunScreen {
   }
 
   /** What a fight pays, in words (from its reward configuration). */
-  private rewardText(p: Plane, rw: RewardConfig) {
+  private rewardText(p: Plane, rw: RewardConfig, elite: boolean) {
     const parts = [`${rw.gold[0]}-${rw.gold[1]} gold`];
     if (rw.pack) parts.push(`${/^[aeiou]/i.test(p.rewards.packs[rw.pack].name) ? "an" : "a"} ${p.rewards.packs[rw.pack].name} (${p.rewards.packs[rw.pack].blurb})`);
     if (rw.curated) parts.push(rw.curated === "normal" ? "a pick of 3 strong cards" : rw.curated === "rare" ? "a pick of 3 rares" : "a pick of 3 uncommons, rares or mythics");
-    if (rw.relic) parts.push("an elite relic, always");
+    const odds = Object.entries(RELIC_ODDS[elite ? "elite" : "common"]).map(([k, n]) => `${Math.round(100 * n)}% ${{ C: "common", U: "uncommon", R: "rare", L: "legendary" }[k]}`);
+    parts.push(`a relic (${odds.join(", ")})`);
     return parts.join(", ");
   }
 

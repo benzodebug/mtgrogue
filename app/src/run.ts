@@ -43,6 +43,16 @@ export const SHOP = {
   cards: 6, themed: 2, onColour: 4, power: [4, 8] as [number, number], factor: 0.7, relics: 2,
   packs: { normal: 30, elite: 70 }, heal: { life: 8, price: 25 }, sell: { count: 3, each: 8 }, reroll: 10,
 };
+/**
+ * The relic after a won duel, by the kind of enemy: how likely each rarity is (user, 2026-12-30: more relics, fewer strong ones; legendary
+ * relics stay strong, so they are rare). Every ordinary duel gives one; a duel started by an event gives what the event promised.
+ */
+export const RELIC_ODDS: Record<"common" | "elite" | "boss", Partial<Record<RelicTier, number>>> = {
+  common: { C: 0.65, U: 0.35 },
+  elite: { U: 0.65, R: 0.35 },
+  boss: { U: 0.4, R: 0.35, L: 0.25 },
+};
+type RelicTier = "C" | "U" | "R" | "L";
 const KEY = "rw.run2";
 /** Events met lately, over several runs (newest last): the next run prefers others. */
 const RECENT_KEY = "rw.recentEvents", RECENT = 8;
@@ -100,7 +110,7 @@ export type Pending =
   /** After the starting boosters: look at the suggested deck, or build your own. */
   | { kind: "deck" }
   /** A relic gained (already in r.relics): the screen reveals it. */
-  | { kind: "relic"; id: string; tier: "elite" | "boss" | "event"; from: string }
+  | { kind: "relic"; id: string; tier: "common" | "elite" | "boss" | "event"; from: string }
   | { kind: "pickCollection"; purpose: "remove" | "sell" | "duplicate" | "upgrade"; count: number; title: string; goldEach: number; price?: number; only?: "creature"; mandatory?: boolean; /** Only copies the deck doesn't use. */ spare?: boolean }
   | { kind: "shop"; title: string; cards: ShopCard[]; relics: { id: string; price: number; sold: boolean }[]; removal: number | null; /** The plane's own shop (step "shop"); an event's merchant has none of this. */ full?: ShopFull }
   | { kind: "planeSelect"; destinations: string[] };
@@ -233,10 +243,24 @@ export function gainRelic(r: Run, id: string, verb = "Gained") {
 }
 /** A card reward, with fewer cards for a run whose relics say so. */
 const trimOffer = (r: Run, offer: string[]) => offer.slice(0, Math.max(1, offer.length - r.relics.reduce((n, id) => n + (relicById(id)?.fewerCards ?? 0), 0)));
-/** A relic that is always given: the first pool with one the run doesn't own yet. */
-function guaranteedRelic(r: Run, pools: Relic[][], rnd: () => number): string | null {
-  for (const pool of pools) {
-    const rl = pickRelic(pool, r.relics, rnd, deckOf(r));
+/** The common and uncommon relics (and the shop's few others) to be had here: this plane's; when fewer than five are left that the deck can use
+ *  (Ravnica and New Phyrexia have only a handful so far), also those of the planes the run has been to. */
+function usualRelics(r: Run): Relic[] {
+  const p = planeOf(r), deck = deckOf(r), here = [...new Set([...p.relicPool, ...p.shop.relics])];
+  if (here.filter((x) => !r.relics.includes(x.id) && relicFits(x, deck)).length >= 5) return here;
+  return [...new Set([...here, ...r.visited.flatMap((id) => planeById(id)?.relicPool ?? [])])];
+}
+/** The relic for beating an enemy: a rarity by RELIC_ODDS, then one of this plane the deck can use. When that rarity has none left it is a
+ *  weaker one, then a stronger one, but never one this kind of enemy doesn't give. Null when the run owns them all. */
+function winRelic(r: Run, tier: keyof typeof RELIC_ODDS, rnd: () => number, bossId = ""): string | null {
+  const p = planeOf(r), deck = deckOf(r), odds = RELIC_ODDS[tier], usual = usualRelics(r);
+  const pools: Record<RelicTier, Relic[]> = { C: usual.filter((x) => x.rarity === "C"), U: usual.filter((x) => x.rarity === "U"), R: p.rewards.eliteRelics, L: p.rewards.bossRelics[bossId] ?? [] };
+  const given = (["C", "U", "R", "L"] as const).filter((x) => odds[x]);
+  let roll = rnd(), at = given.length - 1;
+  for (let i = 0; i < given.length; i++) { roll -= odds[given[i]]!; if (roll < 0) { at = i; break; } }
+  const order = [...given.slice(0, at + 1).reverse(), ...given.slice(at + 1)];
+  for (const useful of [true, false]) for (const x of order) {
+    const rl = pickRelic(useful ? pools[x].filter((y) => relicFits(y, deck)) : pools[x], r.relics, rnd);
     if (rl) { gainRelic(r, rl.id, "Claimed"); return rl.id; }
   }
   return null;
@@ -341,13 +365,13 @@ export function enterStep(r: Run, node = drawNode(r)) {
     r.trail[r.step] = p.shop.title;
     r.node.done = true;
   } else if (kind === "bossReward") {
-    // the boss's card pick (one of three) and its relic (always one)
+    // the boss's card pick (one of three) and a relic (always one, seldom a legendary one)
     const boss = enemyById(r.seen.filter((id) => enemyById(id)?.tier === "boss").pop() ?? "");
     const ctx = rewardCtx(r);
     const pool = boss && p.rewards.boss[boss.id];
     const offer = trimOffer(r, pool ? bossOffer({ ...ctx, boss: pool }, rnd) : curatedOffer({ ...ctx, cfg: p.rewards.curated.elite }, rnd));
     r.queue.push({ kind: "reward", title: boss ? `The spoils of ${boss.name}` : "The boss's spoils", gold: 0, offer, pick: 1, from: boss?.id ?? "", style: "boss", tier: "boss" });
-    const relic = guaranteedRelic(r, [boss ? p.rewards.bossRelics[boss.id] ?? [] : [], p.rewards.eliteRelics, p.relicPool], rnd);
+    const relic = winRelic(r, "boss", rnd, boss?.id);
     if (relic) r.queue.push({ kind: "relic", id: relic, tier: "boss", from: boss?.id ?? "" });
     r.node.done = true;
   } else if (kind === "next") {
@@ -385,7 +409,7 @@ function shopRelics(r: Run, rnd: () => number, shown: string[] = []) {
     if (x) relics.push(x);
     return !!x;
   };
-  const useful = p.shop.relics.filter((x) => relicFits(x, deck));
+  const useful = usualRelics(r).filter((x) => relicFits(x, deck));
   while (relics.length < SHOP.relics && pick(useful));
   pick(p.cursedRelics ?? []);
   return relics.map((x) => ({ id: x.id, price: relicPrice(x.rarity), sold: false }));
@@ -489,7 +513,7 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number, marks: Relic
     tell(r, `${x.name} broke.`);
     r.queue.push({ kind: "text", title: `${x.name} is broken`, text: "It saved your life, and that was all it had in it. The relic is gone for the rest of the run." });
   }
-  // the rewards: a booster (straight into the collection), a curated pick, and for elites a relic, always
+  // the rewards: a booster (straight into the collection), a curated pick, and a relic
   const tier = f.reward.relic === "elite" ? "elite" : "normal";
   let packCards: string[] = [];
   if (f.reward.pack) {
@@ -505,9 +529,9 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number, marks: Relic
     r.queue.push({ kind: "reward", title: cfg.title, gold: f.reward.pack ? 0 : gold, offer, pick: 1, from: e.id, style: "curated", tier });
   }
   if (!f.reward.pack && !f.reward.curated) r.queue.push({ kind: "text", title: `${e.name} is beaten`, text: `You found ${gold} gold.` });
-  if (f.reward.relic) {
-    const relic = guaranteedRelic(r, [p.rewards.eliteRelics, p.relicPool], rnd);
-    if (relic) r.queue.push({ kind: "relic", id: relic, tier: "elite", from: e.id });
+  if (e.tier !== "boss" && !f.fromEvent) {
+    const relic = winRelic(r, tier === "elite" ? "elite" : "common", rnd);
+    if (relic) r.queue.push({ kind: "relic", id: relic, tier: tier === "elite" ? "elite" : "common", from: e.id });
   }
   if (!f.fromEvent) { r.node.done = true; r.trail[r.step] = e.name; }
   save();
@@ -660,11 +684,11 @@ export function eventCtx(r: Run): EventCtx {
     gainMaxLife: (n) => { r.maxLife += n; r.life += n; },
     openShop: (o) => {
       const cards = offerCards({ plane: p, planeNo: r.planeNo, collection: collectionOf(r), deck, count: o.cards, power: o.power, planeShare: 0.6 }, rnd).map((name) => ({ name, price: priceOf(name), sold: false }));
-      const rl = o.relic ? pickRelic(p.relicPool, r.relics, rnd, deck) : null;
+      const rl = o.relic ? pickRelic(p.relicPool, r.relics, rnd, deck) ?? pickRelic(usualRelics(r), r.relics, rnd, deck) : null;
       later.push({ kind: "shop", title: o.title, cards, relics: rl ? [{ id: rl.id, price: relicPrice(rl.rarity), sold: false }] : [], removal: o.removal });
     },
     gainRelic: (id) => {
-      const rl = id ? relicById(id) : pickRelic(p.relicPool, r.relics, rnd, deck);
+      const rl = id ? relicById(id) : pickRelic(p.relicPool, r.relics, rnd, deck) ?? pickRelic(usualRelics(r), r.relics, rnd, deck);
       if (!rl) return null;
       return gainRelic(r, rl.id)?.name ?? null;
     },
