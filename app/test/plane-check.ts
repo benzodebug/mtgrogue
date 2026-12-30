@@ -285,7 +285,21 @@ for (let i = 0; i < runs; i++) {
         const took = rand() < 0.8 && h.offer.length ? [pick(h.offer)] : [];
         R.takeReward(r, took);
         if (took.length && (R.collectionOf(r).get(took[0]) ?? 0) !== (before.get(took[0]) ?? 0) + 1) fail(`${tag}: taking ${took[0]} didn't add it`);
-      } else if (h.kind === "deck") R.ackDeck(r);
+      } else if (h.kind === "deck") {
+        if (r.planeNo) { // a new act: the deck has to grow; filling it up keeps every spell in it and takes only owned cards
+          const old = R.deckOf(r), min = [30, 45, 60][r.planeNo];
+          if (total(old) >= min) fail(`${tag}: asked for a bigger deck without need`);
+          const full = R.filledDeck(r, ch), col = R.collectionOf(r);
+          const lands = [...full].filter(([n]) => /Land/.test(cardInfo(n)!.type)).reduce((a, [, k]) => a + k, 0);
+          if (total(full) !== min) fail(`${tag}: filled up to ${total(full)} of ${min}`);
+          if (lands < min * 0.33 || lands > min * 0.45) fail(`${tag}: ${lands} lands in ${min} cards`);
+          for (const [n, k] of old) if (!isBasic(n) && (full.get(n) ?? 0) < k) fail(`${tag}: filling up took out ${n}`);
+          for (const [n, k] of full) if (!isBasic(n) && (k > (col.get(n) ?? 0) || k > 4)) fail(`${tag}: ${k} ${n} in the deck, ${col.get(n)} owned`);
+          R.setDeck(r, full);
+          if (!R.deckSizeOk(r)) fail(`${tag}: still too small`);
+        }
+        R.ackDeck(r);
+      }
       else if (h.kind === "pack" || h.kind === "startPack") {
         // the pack's cards are already in the collection: the screen only shows them
         for (const n of h.cards) if (!before.get(n)) fail(`${tag}: pack card ${n} not in the collection`);
@@ -325,6 +339,7 @@ for (let i = 0; i < runs; i++) {
         if (h.destinations.length < 2 || h.destinations.some((id: string) => PLANES.find((p) => p.id === id)!.act !== r.planeNo + 2)) fail(`${tag}: after act ${r.planeNo + 1} it offers ${h.destinations}`);
         R.choosePlane(r, pick(h.destinations));
         if (JSON.stringify([r.collection, r.deck, r.relics, r.curses, r.gold, r.life, r.maxLife]) !== keep) fail(`${tag}: something was lost between planes`);
+        if (!R.deckSizeOk(r) && r.queue[0]?.kind !== "deck") fail(`${tag}: a deck of ${total(R.deckOf(r))} and no deck step in act ${r.planeNo + 1}`);
         if (r.planeNo !== no + 1 || r.step !== 0 || r.trail.length || !r.fight) fail(`${tag}: the next plane didn't start`);
       }
       // nothing leaves the collection except a pick that sells/removes/trades it
@@ -336,7 +351,7 @@ for (let i = 0; i < runs; i++) {
       // a deck edit between fights: drop a random non-land card from the deck (stays in the collection)
       const d = R.deckOf(r);
       const spell = pick([...d.keys()].filter((n) => !isBasic(n)));
-      if (spell && total(d) > R.DECK_RULES.minDeck) { d.set(spell, d.get(spell)! - 1); R.setDeck(r, d); if ((R.collectionOf(r).get(spell) ?? 0) !== (before.get(spell) ?? 0)) fail(`${tag}: deck edit changed the collection`); }
+      if (spell && total(d) > R.minDeckOf(r)) { d.set(spell, d.get(spell)! - 1); R.setDeck(r, d); if ((R.collectionOf(r).get(spell) ?? 0) !== (before.get(spell) ?? 0)) fail(`${tag}: deck edit changed the collection`); }
       if (r.fight.elite) tally.elite++;
       const f = r.fight, q0 = r.queue.length, relics0 = r.relics.length, id = RW.identityOf(R.deckOf(r)), p = R.planeOf(r);
       const enemy = enemyById(f.enemyId)!;

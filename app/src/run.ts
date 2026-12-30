@@ -12,7 +12,7 @@ import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import type { Decklist } from "./decks.ts";
 import type { Loadout } from "./relics.ts";
 import { relicById } from "./relics.ts";
-import { cardInfo, neverBlocks, isBasic, majorType, powerOf, setOf, suggestDeck, total, BASICS, type CardCounts } from "./cards.ts";
+import { cardInfo, neverBlocks, fillDeck, isBasic, majorType, powerOf, setOf, suggestDeck, total, BASICS, type CardCounts } from "./cards.ts";
 import { startingPacks, type PackWrap } from "./startpacks.ts";
 import { offerCards, poolOf, priceOf, relicPrice, upgradeOf, openPack, curatedOffer, bossOffer, pickRelic, identityOf, fitsIdentity } from "./rewards.ts";
 import type { Relic } from "./relics.ts";
@@ -32,6 +32,9 @@ export const HEAD_START: Record<1 | 2 | 3, Record<Tier, number[]>> = {
 export const headStart = (e: Enemy) => ({ openingLand: true, openingCreatures: HEAD_START[planeById(e.planeId)!.act][e.tier] });
 export const headStartText = (e: Enemy) => { const n = headStart(e).openingCreatures.length; return `Starts with a land${n ? ` and ${n > 1 ? `${n} creatures` : "a creature"}` : ""} in play`; };
 export const DECK_RULES = { minDeck: 30, maxCopies: 4 };
+/** The smallest deck allowed in each act (user, 2026-12-30). */
+export const DECK_SIZES = [DECK_RULES.minDeck, 45, 60];
+export const minDeckOf = (r: { planeNo: number }, later = 0) => DECK_SIZES[Math.min(r.planeNo + later, DECK_SIZES.length - 1)];
 /**
  * The shop step's stock and prices (gold). Cards: `cards` in all: `themed` hand-picked ones of the character
  * (ownpacks.ts), the rest from the plane, `onColour` in all in the deck's colours, at `factor` of the usual price (rewards.ts priceOf), one of them half price. A reroll costs twice as much each time.
@@ -213,7 +216,9 @@ export const fightEnemy = (r: Run) => (r.fight ? enemyById(r.fight.enemyId) : nu
 
 // ---- starting a run ------------------------------------------------------------------------------------------------
 /** The deck the game suggests from everything owned right now. */
-export const suggestedDeck = (r: Run, ch: Character): CardCounts => suggestDeck(collectionOf(r), DECK_RULES.minDeck, ch.color, ch.signature, ch.pack.cards);
+export const suggestedDeck = (r: Run, ch: Character): CardCounts => suggestDeck(collectionOf(r), minDeckOf(r), ch.color, ch.signature, ch.pack.cards);
+/** This deck with the best cards you own added, up to the act's size. */
+export const filledDeck = (r: Run, ch: Character, deck = deckOf(r)): CardCounts => fillDeck(collectionOf(r), deck, minDeckOf(r), ch.color, ch.pack.cards);
 /** Starting boosters still to open. */
 export const openingPacks = (r: Run) => r.queue.some((p) => p.kind === "startPack");
 
@@ -548,6 +553,7 @@ export function choosePlane(r: Run, id: string) {
   r.queue.shift();
   r.planeId = id; r.planeNo++; r.visited.push(id); r.step = 0; r.trail = [];
   tell(r, `Planeswalked to ${planeOf(r).name}.`);
+  if (!deckSizeOk(r)) r.queue.push({ kind: "deck" }); // the new act asks for a bigger deck
   enterStep(r);
   settle(r);
 }
@@ -623,5 +629,5 @@ export function chooseEvent(r: Run, choiceId: string) {
 }
 
 // ---- checks for the UI -------------------------------------------------------------------------------------------
-export const deckSizeOk = (r: Run) => total(deckOf(r)) >= DECK_RULES.minDeck;
+export const deckSizeOk = (r: Run) => total(deckOf(r)) >= minDeckOf(r);
 export const stepsOf = (r: Run) => planeOf(r).steps;

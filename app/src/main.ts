@@ -15,7 +15,7 @@ import { Arena } from "./atmosphere.ts";
 import { total, cardInfo, setOf } from "./cards.ts";
 import {
   run, newRun, endRun, healRun, finishFight, duelSetup, fightEnemy, collectionOf, deckOf, setDeck, suggestedDeck, ackDeck,
-  deckSizeOk, settle, DECK_RULES, BASE_LIFE, setRun, planeOf, nextPlanes,
+  deckSizeOk, settle, minDeckOf, filledDeck, BASE_LIFE, setRun, planeOf, nextPlanes,
 } from "./run.ts";
 import { RunScreen, planeImages } from "./runscreen.ts";
 import { tokenFace, tokenName } from "./tokens.ts";
@@ -1414,7 +1414,7 @@ async function startFight() {
   const r = run();
   const ch = r && CHARACTERS.find((c) => c.id === r.charId);
   if (!r || !ch || r.result || r.queue.length || !r.fight) return;
-  if (!deckSizeOk(r)) { toast(`Your deck needs at least ${DECK_RULES.minDeck} cards.`); return showDeck(ch); }
+  if (!deckSizeOk(r)) { toast(`Your deck needs at least ${minDeckOf(r)} cards in this act.`); return showDeck(ch); }
   ui.character = ch;
   ui.screen = "duel";
   document.body.dataset.screen = "duel";
@@ -1716,7 +1716,8 @@ function showDeck(ch: Character) {
     pool,
     deck: deckOf(r),
     starter: suggestedDeck(r, ch),
-    minDeck: DECK_RULES.minDeck,
+    minDeck: minDeckOf(r),
+    fill: (deck) => filledDeck(r, ch, deck),
     doneLabel: "Done",
     fresh,
     save: (deck) => setDeck(r, deck),

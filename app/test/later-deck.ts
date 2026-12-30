@@ -31,7 +31,7 @@ export function walk(r: R.Run, ch: Character, seed: number, elite: boolean, ther
     if (h) {
       if (h.kind === "text") R.ackText(r);
       else if (h.kind === "reward") R.takeReward(r, h.offer.length ? [best(h.offer)] : []);
-      else if (h.kind === "deck") R.ackDeck(r);
+      else if (h.kind === "deck") { R.setDeck(r, R.filledDeck(r, ch)); R.ackDeck(r); }
       else if (h.kind === "relic") R.ackRelic(r);
       else if (h.kind === "pickCollection") R.resolvePick(r, h.mandatory ? [R.pickable(r, h)[0]] : []);
       else if (h.kind === "shop") {

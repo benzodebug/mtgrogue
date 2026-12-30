@@ -21,6 +21,8 @@ export interface DeckSource {
   /** The "Suggested deck" button: a deck made from the whole collection. */
   starter: CardCounts | null;
   minDeck: number;
+  /** The deck brought up to the minimum with the best cards owned. */
+  fill?: (deck: CardCounts) => CardCounts;
   doneLabel: string;
   /** Cards added to the collection since the screen was last opened (marked "new"). */
   fresh?: Set<string>;
@@ -117,7 +119,10 @@ export class DeckScreen {
     const src = this.src;
     if (!d || !src) return;
     if (d === "lands") {
-      const lands = suggestLands(this.deck, src.minDeck, src.color);
+      // a deck that still lacks spells isn't padded with lands: only as many as the finished deck wants
+      const s = deckStats(this.deck), spells = s.creatures + s.spells, few = src.minDeck - spells > Math.round(src.minDeck * 0.45);
+      const lands = suggestLands(this.deck, few ? spells + Math.round(src.minDeck * 0.4) : src.minDeck, src.color);
+      if (few) this.hooks.toast(`Lands for a deck of ${src.minDeck}. It still needs more spells.`);
       return this.change(() => { for (const b of BASICS) this.deck.set(b.name, lands.get(b.name) ?? 0); });
     }
     if (d === "reset" && src.starter) {
@@ -125,9 +130,10 @@ export class DeckScreen {
       const starter = src.starter;
       return this.change(() => { this.deck = new Map(starter); });
     }
+    if (d === "fill" && src.fill) { const full = src.fill(this.deck); return this.change(() => { this.deck = full; }); }
     if (d === "done") {
       const n = total(this.deck);
-      if (n < src.minDeck) return this.hooks.toast(`Your deck needs at least ${src.minDeck} cards (it has ${n}). "Suggest lands" can fill it up with basics.`);
+      if (n < src.minDeck) return this.hooks.toast(`Your deck needs at least ${src.minDeck} cards (it has ${n}). "Fill up" adds the best cards you own.`);
       return src.onDone();
     }
   }
@@ -146,6 +152,7 @@ export class DeckScreen {
           <div class="db-count ${ok ? "ok" : "short"}"><b>${n}</b><span>cards in deck · minimum ${src.minDeck}</span></div>
           <div class="db-count coll"><b>${owned}</b><span>cards in your collection (${kinds} different) · ${outOfDeck} not in the deck</span></div>
           <div class="db-actions">
+            ${src.fill && !ok ? `<button class="btn" data-db="fill" title="Keeps your deck and adds the best cards you own, with lands to match">Fill up to ${src.minDeck}</button>` : ""}
             ${src.starter ? `<button class="btn" data-db="reset" ${sameCounts(src.starter, this.deck) ? "disabled" : ""} title="The game's idea of the best deck from your collection">Suggested deck</button>` : ""}
             <button class="btn primary" data-db="done">${esc(src.doneLabel)}</button>
           </div>

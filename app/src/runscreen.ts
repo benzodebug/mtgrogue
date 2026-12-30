@@ -12,7 +12,7 @@ import { planeById, enemyById, PLANES_PER_RUN, type Plane, type Enemy } from "./
 import type { StepKind, RewardConfig } from "./planes/types.ts";
 import { enemyLife, easeOf, PLAYER,
   run, planeOf, collectionOf, deckOf, fightEnemy, eventOf, eventChoices, chooseEvent, chooseRoute, takeReward, resolvePick,
-  pickable, buy, leaveShop, choosePlane, ackText, ackPack, ackDeck, ackRelic, openingPacks, deckSizeOk, DECK_RULES, type Run, type Pending, type ShopFull, headStartText,
+  pickable, buy, leaveShop, choosePlane, ackText, ackPack, ackDeck, ackRelic, openingPacks, deckSizeOk, minDeckOf, filledDeck, setDeck, type Run, type Pending, type ShopFull, headStartText,
 } from "./run.ts";
 import type { PackWrap } from "./startpacks.ts";
 import { tokenPrints } from "./tokens.ts";
@@ -90,7 +90,7 @@ export class RunScreen {
       <div class="run-stats">
         <span class="run-life ${r.life <= 5 ? "hurt" : ""}" title="Life (carries over between duels)">♥ ${r.life}<small>/${r.maxLife}</small></span>
         <span class="run-gold" title="Gold">◉ ${r.gold}</span>
-        <span class="run-deck" title="Active deck / collection">${opening ? `<small>opening your packs</small>` : `${deck} <small>in deck</small> · ${coll} <small>owned</small>`}</span>
+        <span class="run-deck" title="Active deck / collection">${opening ? `<small>opening your packs</small>` : `${deck}${deck < minDeckOf(r) ? `<small>/${minDeckOf(r)}</small>` : ""} <small>in deck</small> · ${coll} <small>owned</small>`}</span>
       </div>
       <div class="run-relics ${r.relics.length + r.curses.length > 4 ? "many" : ""}">${relics}${curses}</div>
       <div class="run-buttons">
@@ -158,7 +158,7 @@ export class RunScreen {
         ${extras}
         ${this.relicCardHtml(p.modifier, "Plane modifier")}
         <p class="hint">You begin every duel with ${PLAYER.openingCards === 1 ? "an extra card" : `${PLAYER.openingCards} extra cards`}. ${e.tier === "boss" ? "Beating the boss heals you to full." : "The life you have left carries over to the next fight."}</p>
-        ${ok ? "" : `<p class="warn">Your deck has fewer than ${DECK_RULES.minDeck} cards. Open Collection & deck first.</p>`}
+        ${ok ? "" : `<p class="warn">Your deck has fewer than ${minDeckOf(r)} cards, the least for act ${r.planeNo + 1}. Open Collection & deck, or <button class="btn small" data-run="fillDeck">fill it up for me</button></p>`}
         <div class="sel-buttons"><button class="btn big" data-run="deck">Collection & deck</button><button class="btn primary big" data-run="fight" ${ok ? "" : "disabled"}>${e.tier === "boss" ? "Face the boss" : "Fight"}</button></div>
       </div>
     </div>`;
@@ -244,6 +244,16 @@ export class RunScreen {
       case "pack": case "startPack": return this.packHtml(r, p, h);
       case "deck": {
         const deck = deckOf(r), spells = [...deck].filter(([n]) => !isBasic(n)), count = spells.reduce((a, [, n]) => a + n, 0);
+        if (r.planeNo) {
+          const min = minDeckOf(r), now = total(deck);
+          return `<div class="panel-card first-deck">
+            <span class="tag">Act ${r.planeNo + 1} · ${esc(planeOf(r).name)}</span><h2>Your deck grows to ${min} cards</h2>
+            <p>From here on you need a deck of at least <b>${min} cards</b>. Yours has ${now}, so add ${min - now} more. You own ${total(collectionOf(r))} cards, and basic lands are free.</p>
+            <div class="reward-cards">${[...collectionOf(r)].filter(([n, k]) => !isBasic(n) && k > (deck.get(n) ?? 0)).map(([n]) => n).sort((a, b) => powerOf(b) - powerOf(a)).slice(0, 6).map((n) => this.cardFace(n, "small")).join("")}</div>
+            <p class="hint">The strongest cards you own that aren't in your deck yet.</p>
+            <div class="sel-buttons"><button class="btn big" data-run="fillDeck">Fill it up for me</button><button class="btn primary big" data-run="deck">Build my deck</button></div>
+          </div>`;
+        }
         const best = spells.map(([n]) => n).sort((a, b) => powerOf(b) - powerOf(a)).slice(0, 6);
         return `<div class="panel-card first-deck">
           <span class="tag">Your packs are open</span><h2>Build your deck</h2>
@@ -294,7 +304,7 @@ export class RunScreen {
       }
       case "planeSelect": {
         const opts = h.destinations.map((id) => { const x = planeById(id)!; const a = artCrop(x.art.name, x.art.set); return `<button class="boss-opt" data-run="plane" data-id="${esc(id)}">${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b><p>${esc(x.description)}</p><small>${esc(x.modifier.text)}</small></button>`; }).join("");
-        return `<div class="panel-card"><span class="tag">${esc(p.name)} is conquered</span><h2>Where next?</h2><p>${r.planeNo + 2 >= PLANES_PER_RUN ? "This is the last plane of your run." : "Choose the second of your three planes."} Your collection, deck, relics and gold come with you.</p><div class="boss-opts plane-opts">${opts}</div></div>`;
+        return `<div class="panel-card"><span class="tag">${esc(p.name)} is conquered</span><h2>Where next?</h2><p>${r.planeNo + 2 >= PLANES_PER_RUN ? "This is the last plane of your run." : "Choose the second of your three planes."} Your collection, deck, relics and gold come with you, and your deck will need at least ${minDeckOf(r, 1)} cards.</p><div class="boss-opts plane-opts">${opts}</div></div>`;
       }
     }
   }
@@ -424,6 +434,13 @@ export class RunScreen {
       case "skipPack": if ((e.target as HTMLElement).closest("[data-run='ackPack']")) return; this.packOpenedAt = 0; this.clearPackTimers(); break;
       case "ackPack": ackPack(r); break;
       case "ackDeck": ackDeck(r); break;
+      case "fillDeck": {
+        const ch = CHARACTERS.find((c) => c.id === r.charId)!, was = total(deckOf(r));
+        setDeck(r, filledDeck(r, ch));
+        this.hooks.toast(`${total(deckOf(r)) - was} cards added. Your deck has ${total(deckOf(r))}.`);
+        ackDeck(r);
+        break;
+      }
       case "ackRelic": ackRelic(r); break;
       case "pickDone": { const why = resolvePick(r, [...this.picked]); if (why) this.hooks.toast(why); break; }
       case "pickSkip": resolvePick(r, []); break;

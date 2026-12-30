@@ -162,6 +162,19 @@ try {
       } else if (st.head === "pickCollection") {
         await click('.pick-card[data-run="pick"]'); await sleep(150);
         if (!(await click('[data-run="pickDone"]'))) await click('[data-run="pickSkip"]');
+      } else if (st.head === "deck") {
+        // a new act wants a bigger deck: filled up by the button in act 2, on the deck screen in act 3
+        const act = await runJs("r.planeNo + 1"), size = [30, 45, 60][act - 1], deckNow = () => runJs("r.deck.reduce((a, [, n]) => a + n, 0)");
+        if (act === 2) await click('[data-run="fillDeck"]');
+        else {
+          await click('[data-run="deck"]'); await sleep(500);
+          await click('[data-db="done"]'); await sleep(200);
+          if (await evalJs("document.body.dataset.screen") !== "deck") bad("Done accepted a deck that is too small");
+          await click('[data-db="fill"]'); await sleep(300); await shot("deck-act3");
+          await click('[data-db="done"]'); await sleep(400);
+        }
+        console.log("    deck:", await deckNow(), "cards in act", act);
+        if (await deckNow() !== size || (await runJs("r.queue[0]?.kind")) === "deck") bad(`act ${act}: the deck has ${await deckNow()} cards`);
       } else if (st.head === "shop") {
         console.log("    shop:", await evalJs(`[...document.querySelectorAll(".shop-item")].map(s => s.querySelector(".rw-face").dataset.name + " " + s.querySelector("button").textContent).join(" | ")`));
         await click('[data-run="buy"]:not([disabled])'); await sleep(200); await click('[data-run="leaveShop"]');

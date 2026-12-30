@@ -178,6 +178,28 @@ export function suggestDeck(pool: CardCounts, minDeck: number, color: string, si
   return deck;
 }
 
+/**
+ * This deck brought up to `minDeck` cards: everything in it stays, the best cards you own come in (about 60 % spells), and the
+ * basics are dealt out again to match.
+ */
+export function fillDeck(pool: CardCounts, deck: CardCounts, minDeck: number, color: string, own: string[] = []): CardCounts {
+  if (total(deck) >= minDeck) return new Map(deck);
+  const spells = [...deck].filter(([n, k]) => k > 0 && cardInfo(n) && !isLandCard(n)), special = [...deck].filter(([n, k]) => k > 0 && isLandCard(n) && !isBasic(n));
+  if (spells.reduce((a, [, k]) => a + k, 0) >= Math.round(minDeck * 0.6)) { // spells enough: only lands are missing
+    const out = new Map([...spells, ...special]);
+    for (const [name, k] of suggestLands(out, minDeck, color)) if (k) out.set(name, k);
+    return out;
+  }
+  const out = suggestDeck(pool, minDeck, color, spells, own);
+  for (const [name, k] of special) { // the deck's own special lands stay, in the place of basics
+    const more = k - (out.get(name) ?? 0);
+    if (more <= 0) continue;
+    out.set(name, k);
+    for (let i = 0; i < more; i++) { const b = [...out].filter(([n]) => isBasic(n)).sort((x, y) => y[1] - x[1])[0]; if (b?.[1] > 1) out.set(b[0], b[1] - 1); }
+  }
+  return out;
+}
+
 export interface DeckStats {
   curve: number[]; // mana value 0..6, 7+
   colors: Record<string, number>; // cards per colour (non-land), C = colourless
