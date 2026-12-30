@@ -370,6 +370,10 @@ button.ph { border: 0; background: none; cursor: pointer; }
 .playable > .card, .card.playable { box-shadow: 0 0 0 2px var(--ok), 0 0 16px rgba(111, 220, 140, .5); cursor: pointer; }
 .selectable > .card, .card.selectable { box-shadow: 0 0 0 2px #fde68a, 0 0 14px rgba(253, 230, 138, .4); cursor: pointer; }
 .selected > .card, .card.selected { box-shadow: 0 0 0 3px var(--gold), 0 0 20px rgba(227, 180, 90, .7); }
+.hand .hc:hover .card.selectable { box-shadow: 0 0 0 3px #fde68a, 0 0 22px rgba(253, 230, 138, .6), 0 10px 26px rgba(0, 0, 0, .7); }
+.hand .hc .card.selected { translate: 0 -34px; }
+.modal.modal .box.shown { pointer-events: none; } /* a passing note: clicks reach the cards under it */
+.chosen::after { content: "✓"; position: absolute; z-index: 6; left: 50%; top: 38%; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: grid; place-items: center; border-radius: 50%; background: var(--gold); color: #1a1206; font: 700 20px/1 var(--display); box-shadow: 0 2px 10px rgba(0, 0, 0, .7); pointer-events: none; }
 .target-ok > .card { box-shadow: 0 0 0 2px var(--ok), 0 0 16px rgba(111, 220, 140, .5); cursor: crosshair; }
 
 /* floating life change */

@@ -75,6 +75,8 @@ const ui = {
   pendingBlocker: null as string | null,
   targets: [] as TargetRef[],
   putBack: new Set<string>(),
+  /** Cards clicked on the table or in the hand for a choice of several (pickPlace). */
+  picks: new Set<string>(),
   hoverId: null as string | null,
   fresh: new Set<string>(), // AI permanents that just arrived (glow briefly)
   /** "endTurn": pass through the rest of my turn. "toMyTurn": pass through the AI's turn. Both stop if the AI casts something. */
@@ -373,7 +375,7 @@ function autoRespond() {
   if (p.input.type === "chooseCards") {
     const i = p.input;
     const n = Math.min(i.max, Math.max(i.min, 1)); // a search "up to one" takes one
-    if (i.cards.length >= n && new Set(i.cards.map((c) => c.identity.name)).size === 1 && (i.min === i.max || /library/i.test(i.presentation.description ?? ""))) {
+    if (i.cards.length >= n && (i.cards.length === n || pickPlace(p) !== "battlefield") && new Set(i.cards.map((c) => c.identity.name)).size === 1 && (i.min === i.max || /library/i.test(i.presentation.description ?? ""))) {
       const chosenCardIds = i.cards.slice(0, n).map((c) => c.id);
       setTimeout(() => send({ type: "chooseCards", output: { type: "chooseCardsDecision", chosenCardIds } }));
     }
@@ -405,6 +407,7 @@ function autoRespond() {
   }
   if (p.input.type === "chooseBlockers") { ui.blocks.clear(); ui.pendingBlocker = null; }
   if (p.input.type === "chooseBoardTargets") ui.targets = [];
+  if (p.input.type === "chooseCards") { ui.picks.clear(); pickAt = performance.now(); }
   if (p.input.type === "mulliganPutBack") ui.putBack.clear();
 }
 
@@ -809,6 +812,21 @@ function targetedByAi(id: string): string {
   return mine ? "targeted" : "targeted own";
 }
 
+/**
+ * A choice among cards you can see where they lie (return a permanent, discard, sacrifice): they're clicked there and no
+ * window opens (user, 2026-12-30). Says where they are, or null: something else (library, graveyard) needs the window.
+ */
+function pickPlace(p: Prompt | null): "hand" | "battlefield" | "both" | null {
+  if (p?.input.type !== "chooseCards" || !p.input.cards.length || !duel.view) return null;
+  const hand = new Set((duel.zone(duel.me?.id ?? "", "hand")?.cards ?? []).filter(isVisible).map((c) => c.id));
+  const field = new Set(duel.view.zones.filter((z) => z.zone === "battlefield").flatMap((z) => z.cards.filter(isVisible).map((c) => c.id)));
+  const inHand = p.input.cards.filter((c) => hand.has(c.id)).length, onField = p.input.cards.filter((c) => field.has(c.id)).length;
+  if (inHand + onField < p.input.cards.length) return null;
+  return !onField ? "hand" : !inHand ? "battlefield" : "both";
+}
+/** When the choice came up: the second click of a double click must not discard a card. */
+let pickAt = 0;
+
 /** The highlight a card gets for the prompt in front of the player. */
 function interactionClass(c: Visible): string {
   const p = P();
@@ -828,6 +846,8 @@ function interactionClass(c: Visible): string {
     }
     case "chooseBoardTargets":
       return targetState("card", c.id);
+    case "chooseCards":
+      return !pickPlace(p) || !p.input.cards.some((x) => x.id === c.id) ? "" : ui.picks.has(c.id) ? "selected chosen" : "selectable";
     default:
       return "";
   }
@@ -847,7 +867,7 @@ function hand(ownerId: string) {
   const n = cards.length;
   const spread = Math.min(3.2, 26 / n); // degrees between cards: a fan that tightens as the hand grows
   return cards.map((c, i) => {
-    const cls = interactionClass(c) === "playable" ? "playable" : ui.putBack.has(c.id) ? "selected" : "";
+    const cls = interactionClass(c) || (ui.putBack.has(c.id) ? "selected" : "");
     const k = i - (n - 1) / 2;
     return `<div class="hc" data-card="${esc(c.id)}" style="--r:${(k * spread).toFixed(2)}deg;--y:${(k * k * 0.8).toFixed(1)}px">${cardHtml(c, cls)}</div>`;
   }).join("");
@@ -895,6 +915,15 @@ function promptBar(): string {
       const n = ui.targets.length;
       return bar(`${esc(i.presentation.title === "Friendly" ? "Choose a target" : i.presentation.title)} <small>Choose ${i.minTargets === i.maxTargets ? i.maxTargets : `${i.minTargets}-${i.maxTargets}`} target(s) (green glow).${src}</small>`,
         `${i.maxTargets > 1 || i.minTargets === 0 ? `<button class="btn primary" data-do="targets" ${n < i.minTargets ? "disabled" : ""}>Done (${n})</button>` : ""}${i.cancellable ? `<button class="btn" data-do="cancelTargets">Cancel</button>` : ""}`);
+    }
+    case "chooseCards": {
+      const at = pickPlace(p);
+      if (!at) break; // the window
+      const n = ui.picks.size, one = i.max === 1, seat = /Seat of the/.test(p.sourceCard?.identity.name ?? "");
+      const why = (i.presentation.description ?? i.presentation.text ?? "").trim();
+      const count = i.min === i.max ? `${i.max}` : i.min ? `${i.min} to ${i.max}` : `up to ${i.max}`;
+      return bar(`<b>${esc(/Seat of the/.test(i.presentation.title) ? "Your relic: choose a card" : pretty(i.presentation.title))}</b><small>${why ? `${esc(pretty(why).replace(/[.:]?$/, "."))} ` : ""}Click ${count} card${i.max === 1 ? "" : "s"} ${at === "hand" ? "in your hand" : at === "battlefield" ? "on the battlefield" : "in your hand or on the battlefield"} (yellow rim).${seat || p.sourceCard?.identity.name === i.presentation.title ? "" : src}</small>`,
+        one ? (i.min === 0 ? `<button class="btn" data-do="cards">None</button>` : "") : `<button class="btn primary" data-do="cards" ${n < i.min ? "disabled" : ""}>${n || i.min ? `Done (${n}${i.min === i.max ? `/${i.max}` : ""})` : "None"}</button>`);
     }
     case "mulliganPutBack":
       return bar(`Put ${i.count} card(s) from your hand on the bottom of your library (click them). ${ui.putBack.size}/${i.count}`,
@@ -978,6 +1007,7 @@ function renderModal() {
           <div class="buttons"><button class="btn primary" data-do="selection">Confirm</button></div>`;
         break;
       case "chooseCards":
+        if (pickPlace(p)) break; // clicked where they lie
         html = `${title(i.presentation.title, `${i.presentation.description ? i.presentation.description.trim().replace(/[.:]?$/, ": ") : ""}${i.presentation.description ? "choose" : "Choose"} ${i.min === i.max ? i.max : `${i.min}-${i.max}`}.`)}
           <div class="cards" data-pick="cards">${(i.max === 1 && /library/i.test(i.presentation.description ?? "") ? i.cards.filter((c, n) => i.cards.findIndex((x) => x.identity.name === c.identity.name) === n) : i.cards).map((c) => `<div data-pickid="${esc(c.id)}">${cardHtml({ ...c, visibility: "visible" } as CardView, "", 110)}</div>`).join("")}</div>
           ${i.max === 1 && i.min === 1 ? "" : `<div class="buttons"><button class="btn ${i.max === 1 ? "" : "primary"}" data-do="cards">${i.max === 1 ? "None" : "Confirm"}</button></div>`}`;
@@ -1025,7 +1055,7 @@ function targetGallery(i: Extract<Prompt["input"], { type: "chooseBoardTargets" 
   if (!v) return "";
   const zoneOf = new Map<string, { zone: string; owner: string }>();
   for (const z of v.zones) for (const c of z.cards) zoneOf.set(c.id, { zone: z.zone, owner: z.ownerId });
-  const off = i.candidates.filter((t) => t.kind === "card" && zoneOf.get(t.id) && !["battlefield", "stack"].includes(zoneOf.get(t.id)!.zone));
+  const off = i.candidates.filter((t) => t.kind === "card" && zoneOf.get(t.id) && !["battlefield", "stack"].includes(zoneOf.get(t.id)!.zone) && !(zoneOf.get(t.id)!.zone === "hand" && zoneOf.get(t.id)!.owner === duel.me?.id));
   if (!off.length) return "";
   const ZONE: Record<string, string> = { graveyard: "graveyard", exile: "exile", library: "library", hand: "hand", command: "command zone" };
   const whose = (owner: string) => (owner === duel.me?.id ? "Your" : `${duel.playerName(owner)}'s`);
@@ -1172,6 +1202,13 @@ function clickCard(id: string, ev: MouseEvent) {
       break;
     case "chooseBoardTargets":
       toggleTarget(id);
+      break;
+    case "chooseCards":
+      if (!pickPlace(p) || !i.cards.some((c) => c.id === id) || performance.now() - pickAt < BAR_ARM_MS) return;
+      if (i.max === 1) return send({ type: "chooseCards", output: { type: "chooseCardsDecision", chosenCardIds: [id] } }); // one card: the click is the choice
+      if (!ui.picks.delete(id) && ui.picks.size < i.max) ui.picks.add(id);
+      sfx("click");
+      render();
       break;
     case "mulliganPutBack":
       if (!i.handCardIds.includes(id)) return;
@@ -1440,7 +1477,7 @@ document.addEventListener("click", (ev) => {
         return send({ type: "chooseFromSelection", output: { type: "selectionDecision", chosenIndices: chosen } });
       }
       case "cards": {
-        const chosen = [...document.querySelectorAll<HTMLElement>("#modal [data-pickid].picked")].map((x) => x.dataset.pickid!);
+        const chosen = pickPlace(p) ? [...ui.picks] : [...document.querySelectorAll<HTMLElement>("#modal [data-pickid].picked")].map((x) => x.dataset.pickid!);
         if (chosen.length < i.min || chosen.length > i.max) return toast(`Choose ${i.min === i.max ? i.max : `${i.min} to ${i.max}`}.`);
         return send({ type: "chooseCards", output: { type: "chooseCardsDecision", chosenCardIds: chosen } });
       }

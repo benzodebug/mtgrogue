@@ -91,7 +91,14 @@ const STEP = `(() => {
       window.__scryChoice = [...document.querySelectorAll("#modal [data-scryid]")].map(e => (e.querySelector("img")?.alt || "?") + ":" + e.querySelector(".where").textContent).join(", ");
       did = click('[data-do="scry"]') && "scry " + window.__scryChoice; break;
     }
-    case "chooseCards": { const n = p.input.min; [...document.querySelectorAll("#modal [data-pickid]")].slice(0, n).forEach(e => e.click()); did = click('[data-do="cards"]') && "cards"; break; }
+    case "chooseCards": {
+      // cards on the table or in the hand are clicked there (they answer after 0.45 s), others in the window
+      if (document.querySelector("#modal").hidden) {
+        const need = Math.max(p.input.min, p.input.max === 1 ? 1 : 0), left = [...document.querySelectorAll("#hand .hc:has(> .card.selectable), .field [data-card].selectable")];
+        if (rw.ui.picks.size < need && left.length) { left[0].click(); did = "card in place"; } else did = click('[data-do="cards"]') && "cards";
+        break;
+      }
+      const n = p.input.min; [...document.querySelectorAll("#modal [data-pickid]")].slice(0, n).forEach(e => e.click()); did = click('[data-do="cards"]') && "cards"; break; }
     default: { const b = document.querySelector("#modal .btn.primary, #modal .btn, .promptbar .btn.primary, .promptbar .btn"); if (b) { b.click(); did = "modal " + t; } }
   }
   return { state: "prompt", type: t, did, turn: v?.turn, step: v?.step };
