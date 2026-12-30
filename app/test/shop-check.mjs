@@ -46,7 +46,7 @@ try {
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
   await send("Page.navigate", { url: `http://localhost:${PORT}/` });
   await until("!!window.__rw");
-  await evalJs(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); window.__old = 1; location.reload()`);
+  await evalJs(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.zoom", "auto"); window.__old = 1; location.reload()`);
   await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
   await click('[data-do="pick"][data-id="chandra"]');
   await click('[data-do="begin"]'); await click('[data-do="startPlane"]');

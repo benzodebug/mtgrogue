@@ -1,6 +1,7 @@
 // Two-Headed Giant on our own engine build (engine/patch.mjs): two people (simple bots) and two AIs, one life total per team.
 // Every update must show equal life for teammates, nobody may be offered their partner as an attack target, no AI may attack
-// its partner, and both partners must win or lose together.
+// its partner, both partners must win or lose together, and a team's turn is one turn: both draw (the starting team doesn't),
+// both can play a land and cast spells, and the turn after it belongs to the other team.
 // Run: node test/team-check.ts [games=4] [at once=2]     RW_ENGINE=<folder with forgeharness.js and forgeharness.js.wasm>
 import fs from "node:fs";
 import os from "node:os";
@@ -16,36 +17,51 @@ if (!dir || !fs.existsSync(path.join(dir, "forgeharness.js.wasm"))) throw new Er
 const src = fs.readFileSync(path.resolve("node_modules/@manabrew/forge-wasm/forge-engine.worker.js"), "utf8");
 const at = src.indexOf("async function startMultiplayerGame");
 const one = (s: string, a: string, b: string) => { if (s.split(a).length !== 2) throw new Error("the worker changed: " + a); return s.replace(a, () => b); };
-let tail = one(src.slice(at), "ai: false,", "ai: index % 2 === 1, team: index % 2,");
+let tail = one(src.slice(at), "ai: false,", "ai: index > 1, team: Math.floor(index / 2),");
 tail = one(tail, "players: decks.map(", "sharedTeamLife: true, players: decks.map(");
 const worker = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "rw-team-")), "worker.js");
 fs.writeFileSync(worker, src.slice(0, at) + tail);
 
 const isCreature = (c: any) => (c.types ?? []).some((t: string) => /creature/i.test(t));
 const isLand = (c: any) => /land/i.test((c?.types ?? []).join());
-const team = (v: any, id: string) => v.players.findIndex((p: any) => p.id === id) % 2;
+const team = (v: any, id: string) => Math.floor(v.players.findIndex((p: any) => p.id === id) / 2);
 
 function play(n: number): Promise<{ text: string; wrong: string[]; attacks: number }> {
   return new Promise(async (resolve) => {
-    const views = new Map<string, any>(), tried = new Set<string>(), wrong = new Set<string>();
+    const views = new Map<string, any>(), tried = new Set<string>(), wrong = new Set<string>(), landsSeen = new Set<string>();
     let done = false, attacks = 0, latest: any = null;
+    // per turn: whose team it is, each player's lands played, cards in library at its beginning, attackers seen
+    const turns = new Map<number, { team: number; lands: Set<string>; casts: Set<string>; library: number[]; end: number[]; attackers: Set<string> }>();
     const finish = (why: string, ok: boolean) => {
       if (done) return;
       done = true;
       const v = latest;
       if (!ok) wrong.add(why);
       const lost = (v?.players ?? []).map((p: any) => p.status === "lost" || p.life <= 0);
-      if (ok && v && !(lost[0] === lost[2] && lost[1] === lost[3] && lost[0] !== lost[1])) wrong.add("the partners didn't end together: " + v.players.map((p: any) => `${p.name} ${p.status}`).join(", "));
+      if (ok && v && !(lost[0] === lost[1] && lost[2] === lost[3] && lost[0] !== lost[2])) wrong.add("the partners didn't end together: " + v.players.map((p: any) => `${p.name} ${p.status}`).join(", "));
       engine.dispose();
-      resolve({ text: `game ${n}: ${why}, turn ${v?.turn}, ${v?.players.map((p: any) => `${p.name} ${p.life} ${p.status}`).join(" | ")}, over ${v?.gameOver}, winner ${v?.winnerId ?? "-"}, seen ${attacks} attackers`, wrong: [...wrong], attacks });
+      let before: { team: number } | null = null, bothDrew = 0, bothPlayed = 0, together = 0;
+      for (const [no, t] of [...turns].sort((x, y) => x[0] - y[0])) {
+        if (before && before.team === t.team) wrong.add(`turn ${no} belongs to the same team as the one before`);
+        before = t;
+        const drew = [0, 1].map((k) => t.library[t.team * 2 + k] - t.end[t.team * 2 + k]);
+        if (no === 1 && drew.some(Boolean)) wrong.add("the starting team drew on its first turn");
+        if (no > 1 && no < turns.size && drew.some((d) => d < 1)) wrong.add(`turn ${no}: a player of the team didn't draw (${drew})`); else if (no > 1) bothDrew++;
+        if (t.lands.size === 2) bothPlayed++;
+        if (t.attackers.size === 2) together++;
+      }
+      if (ok && !bothPlayed) wrong.add("the two of a team never both played a land in one turn");
+      note = `, ${turns.size} team turns: both drew in ${bothDrew}, both played a land in ${bothPlayed}, both attacked in ${together}, bots acted at the same time ${asked}`;
+      resolve({ text: `game ${n}: ${why}, turn ${v?.turn}, ${v?.players.map((p: any) => `${p.name} ${p.life} ${p.status}`).join(" | ")}, over ${v?.gameOver}, winner ${v?.winnerId ?? "-"}, seen ${attacks} attackers${note}`, wrong: [...wrong], attacks });
     };
+    let note = "", asked = 0;
     const decide = (p: any, v: any): any => {
       const i = p.input, cards = v.zones.flatMap((z: any) => z.cards), card = (id: string) => cards.find((c: any) => c.id === id), me = p.decidingPlayerId, mine = team(v, me);
       const enemy = (t: any) => team(v, v.players.some((x: any) => x.id === t.id) ? t.id : card(t.id)?.controllerId) !== mine;
       switch (i.type) {
         case "mulligan": return { type: "mulliganDecision", keep: true };
         case "chooseAction": {
-          const can = v.activePlayerId === me && /main/.test(v.step) && !v.stack.length ? i.actions.filter((x: any) => x.type === "cast" && !tried.has(v.turn + x.cardId)) : [];
+          const can = team(v, v.activePlayerId) === mine && /main/.test(v.step) && !v.stack.length ? i.actions.filter((x: any) => x.type === "cast" && !tried.has(v.turn + x.cardId)) : [];
           const a = can.sort((x: any, y: any) => Number(isLand(card(y.cardId))) - Number(isLand(card(x.cardId))))[0];
           if (a) tried.add(v.turn + a.cardId);
           return a ? { type: "act", actionId: a.id } : { type: "pass", exhaustStack: false };
@@ -82,14 +98,33 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
       onState(s: any, slot?: string) {
         const v = s.gameView; views.set(slot ?? "local", v); latest = v;
         const [a, b, c, d] = v.players;
-        if (a.life !== c.life || b.life !== d.life) wrong.add(`life not shared: ${v.players.map((p: any) => p.life).join(", ")}`);
-        if (a.teamNumber !== undefined && (a.teamNumber !== c.teamNumber || a.teamNumber === b.teamNumber)) wrong.add("teams reported wrongly");
+        if (a.life !== b.life || c.life !== d.life) wrong.add(`life not shared: ${v.players.map((p: any) => p.life).join(", ")}`);
+        if (a.teamNumber !== undefined && (a.teamNumber !== b.teamNumber || a.teamNumber === c.teamNumber)) wrong.add("teams reported wrongly");
+        if (v.turn > 0) {
+          const zones = (kind: string) => v.players.map((p: any) => v.zones.find((z: any) => z.zone === kind && z.ownerId === p.id)?.count ?? 0);
+          let t = turns.get(v.turn);
+          if (!t) turns.set(v.turn, (t = { team: team(v, v.activePlayerId), lands: new Set(), casts: new Set(), library: zones("library"), end: [], attackers: new Set() }));
+          if (t.team !== team(v, v.activePlayerId)) wrong.add("the turn changed teams halfway");
+          t.end = zones("library");
+          const field = v.zones.filter((z: any) => z.zone === "battlefield").flatMap((z: any) => z.cards);
+          for (const x of field) {
+            if (isLand(x) && !landsSeen.has(x.id)) { landsSeen.add(x.id); if (team(v, x.controllerId) === t.team) t.lands.add(x.controllerId); }
+            if (x.isAttacking) t.attackers.add(x.controllerId);
+          }
+        }
         // an AI's creature attacking its partner
         for (const x of v.zones.flatMap((z: any) => z.cards)) { const t = x.attackingPlayerId ?? x.attacking?.targetId; if (t && v.players.some((p: any) => p.id === t) && team(v, t) === team(v, x.controllerId)) wrong.add("a creature attacks its own team"); }
         if (v.gameOver) setTimeout(() => finish("game over", true), 1000);
       },
       onPrompt(p: any, slot?: string) {
         if (p.input.type === "gameOver") return void setTimeout(() => finish("game over", true), 1000);
+        if (p.input.type === "teamAction") {
+          // both are asked at once: the first who wants to act does, a pass is the pass of both
+          asked++;
+          const seats = ["local", "player-1"], outs = p.team.map((q: any, k: number) => decide(q, views.get(seats[k]) ?? latest));
+          const k = asked % 2 && outs[1].type === "act" ? 1 : outs[0].type === "act" ? 0 : outs[1].type === "act" ? 1 : 0;
+          try { return engine.respond(p.promptId, { type: "chooseAction", output: outs[k], teamPlayer: k } as any, slot); } catch (e) { return finish("respond failed " + e, false); }
+        }
         const output = decide(p, views.get(slot ?? "local"));
         if (!output) return finish("no answer for " + p.input.type, false);
         try { engine.respond(p.promptId, { type: p.input.type, output } as any, slot); } catch (e) { finish("respond failed " + e, false); }
@@ -99,7 +134,7 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
     } as any);
     setTimeout(() => finish("not finished in time", false), SECONDS * 1000);
     const pool = INNISTRAD.commonEnemies, deck = (k: number) => toForgeDeck(pool[(n + k) % pool.length].deck);
-    await engine.startMultiplayerGame({ decks: [deck(0), deck(1), deck(2), deck(3)], playerNames: ["You", "AI One", "Friend", "AI Two"], enginePlayerIndex: 0, startingLife: LIFE } as any);
+    await engine.startMultiplayerGame({ decks: [deck(0), deck(1), deck(2), deck(3)], playerNames: ["You", "Friend", "AI One", "AI Two"], enginePlayerIndex: 0, startingLife: LIFE } as any);
   });
 }
 

@@ -35,8 +35,8 @@ export interface DuelEvents {
 export const PACE = { cast: 1400, resolve: 500, land: 550, attack: 900, block: 2000, dies: 500, life: 500, mine: 200, combat: 500, combatMine: 350 };
 /** The AI never moves from one step to the next faster than this (any speed except Instant). */
 export const PHASE_MIN_MS = 400;
-/** With a friend three others take turns before yours: steps where nothing happens go by faster. */
-const COOP_STEP_MS = { friend: 120, foe: 200 };
+/** With a friend two enemies play in one turn: steps where nothing happens go by faster. */
+const COOP_STEP_MS = 200;
 
 type Visible = Extract<CardView, { visibility: "visible" }>;
 export const isVisible = (c: CardView): c is Visible => c.visibility === "visible";
@@ -80,6 +80,11 @@ export class Duel {
     const me = this.me?.id;
     return !!id && (id === me || (!!this.coop && !!me && this.seatOf(id)?.team === this.seatOf(me)?.team));
   }
+  /** Your turn. With a friend the whole team takes it together. */
+  get myTurn() { const a = this.view?.activePlayerId; return this.coop ? this.isFriend(a) : !!a && a === this.me?.id; }
+  /** With a friend: the question I passed on while my partner still thinks, and whether my partner has passed already. */
+  passed: Prompt | null = null;
+  partnerPassed = false;
   get mate() { return this.coop ? this.view?.players.find((p) => !p.isHuman && this.isFriend(p.id)) ?? null : null; }
   get foes() { return this.view?.players.filter((p) => !this.isFriend(p.id)) ?? []; }
   get won() { return !!this.view?.gameOver && this.isFriend(this.view.winnerId); }
@@ -101,9 +106,12 @@ export class Duel {
     this.pump();
   }
   private receivePrompt(prompt: Prompt) {
+    this.passed = null;
+    if (this.coop) this.partnerPassed = false;
     // with a friend the whole table waits for every answer: what passes by itself is answered before the screen gets there
     const latest = [...this.queue].reverse().find((q): q is { view: GameViewDto } => "view" in q)?.view ?? this.view;
     if (this.coop && latest && this.events.passes?.(realChoices(prompt), latest)) {
+      this.passed = prompt;
       try { this.engine?.respond(promptIdOf(prompt), { type: "chooseAction", output: { type: "pass", exhaustStack: false } }); } catch (e) { this.events.onError((e as Error).message); }
       return;
     }
@@ -119,11 +127,18 @@ export class Duel {
     this.loadouts = null;
     this.aiName = null;
     this.coop = seats;
-    this.events.onLog([{ text: `${seats[0].name} and ${seats[2].name} (${seats[0].life} life together) against ${seats[1].name} and ${seats[3].name} (${seats[1].life}).`, who: "sys" }]);
+    this.events.onLog([{ text: `${seats[0].name} and ${seats[1].name} (${seats[0].life} life together) against ${seats[2].name} and ${seats[3].name} (${seats[2].life}).`, who: "sys" }]);
   }
-  coopMessage(m: { kind: string; state?: { gameView: GameViewDto }; prompt?: Prompt; error?: { message?: string } }) {
+  coopMessage(m: { kind: string; promptId?: number; passed?: boolean; state?: { gameView: GameViewDto }; prompt?: Prompt; error?: { message?: string } }) {
     if (m.kind === "state") this.receiveState(m.state!.gameView);
     else if (m.kind === "prompt") { if ((m.prompt!.input as { type: string }).type !== "gameOver") this.receivePrompt(m.prompt!); }
+    else if (m.kind === "closed") {
+      // my partner acted first, or both of us passed: this question is settled
+      this.passed = null;
+      this.partnerPassed = false;
+      this.queue = this.queue.filter((q) => !("prompt" in q) || promptIdOf(q.prompt) !== m.promptId);
+      if (this.prompt && promptIdOf(this.prompt) === m.promptId) { this.prompt = null; this.events.onChange(); }
+    } else if (m.kind === "partner") { this.partnerPassed = !!m.passed; this.events.onChange(); }
     else if (m.kind === "error") this.events.onError(m.error?.message ?? "The engine refused that.");
   }
   endCoop() {
@@ -137,7 +152,8 @@ export class Duel {
     this.rawActive = null;
     this.aiTurnStart = null;
     this.view = null;
-    this.prompt = null;
+    this.prompt = this.passed = null;
+    this.partnerPassed = false;
     this.lifeSet.clear();
     this.heal = this.healId = null;
     this.healOnStack = false;
@@ -244,6 +260,7 @@ export class Duel {
   respond(action: PromptOutput) {
     if (!this.engine || !this.prompt) return;
     const id = promptIdOf(this.prompt);
+    if (this.coop && action.type === "chooseAction" && action.output.type === "pass") this.passed = this.prompt;
     this.prompt = null;
     try {
       this.engine.respond(id, action);
@@ -295,7 +312,8 @@ export class Duel {
   /** How long the AI took over its turn: from it becoming active until the turn passes back to us. */
   private turnChanged(v: GameViewDto) {
     {
-      const mine = v.players.find((p) => p.id === v.activePlayerId)?.isHuman;
+      const at = (id: string | undefined) => this.coop?.[v.players.findIndex((p) => p.id === id)]?.team;
+      const mine = this.coop ? at(v.activePlayerId) === at(v.players.find((p) => p.isHuman)?.id) : v.players.find((p) => p.id === v.activePlayerId)?.isHuman;
       const now = performance.now();
       if (mine && this.aiTurnStart != null) {
         const ms = now - this.aiTurnStart;
@@ -337,9 +355,9 @@ export class Duel {
     const setBefore = new Set(this.lifeSet);
     for (const p of next.players) if (!this.lifeSet.has(p.id) && p.life === this.startingLife(p.id)) this.lifeSet.add(p.id);
     const entries = prev ? diffViews(prev, next, setBefore, this.coop ? (id) => this.isFriend(id) : undefined) : [];
-    const pace = prev ? paceFor(prev, next) : { ms: 0, aiStep: false };
+    const pace = prev ? paceFor(prev, next, this.myTurn) : { ms: 0, aiStep: false };
     let pause = pace.ms * this.speed;
-    if (pace.aiStep && this.speed > 0) pause = Math.max(pause, this.coop ? (this.isFriend(next.activePlayerId) ? COOP_STEP_MS.friend : COOP_STEP_MS.foe) : PHASE_MIN_MS);
+    if (pace.aiStep && this.speed > 0) pause = Math.max(pause, this.coop ? COOP_STEP_MS : PHASE_MIN_MS);
     if (next.gameOver && !prev?.gameOver) {
       const winner = next.players.find((p) => p.id === next.winnerId);
       entries.push({ text: winner ? (this.won ? "You win the duel!" : this.coop ? "Your enemies win the duel." : `${winner.name} wins the duel.`) : "The duel ended in a draw.", who: "sys" });
@@ -357,7 +375,7 @@ export class Duel {
 
 // ---- pacing: how long to let a change sit on screen ---------------------------------------------------------------
 
-function paceFor(prev: GameViewDto, next: GameViewDto): { ms: number; aiStep: boolean } {
+function paceFor(prev: GameViewDto, next: GameViewDto, myTurn: boolean): { ms: number; aiStep: boolean } {
   const human = new Set(next.players.filter((p) => p.isHuman).map((p) => p.id));
   const ai = (id: string) => !human.has(id);
   const b = where(next);
@@ -365,7 +383,7 @@ function paceFor(prev: GameViewDto, next: GameViewDto): { ms: number; aiStep: bo
   let ms = 0;
   const bump = (n: number) => { ms = Math.max(ms, n); };
   // a new step (or turn) on the AI's turn: never faster than PHASE_MIN_MS
-  const aiStep = ai(next.activePlayerId) && (next.step !== prev.step || next.turn !== prev.turn);
+  const aiStep = !myTurn && (next.step !== prev.step || next.turn !== prev.turn);
 
   // new things on the stack (once their costs are paid)
   const before = new Set(prev.stack.filter((s) => !s.isCasting).map((s) => s.id));
@@ -385,11 +403,11 @@ function paceFor(prev: GameViewDto, next: GameViewDto): { ms: number; aiStep: bo
   }
   const attacking = (v: GameViewDto) => new Set(v.zones.flatMap((z) => z.cards.filter((c) => isVisible(c) && c.isAttacking).map((c) => c.id)));
   const wasAtt = attacking(prev);
-  if ([...attacking(next)].some((id) => !wasAtt.has(id))) bump(ai(next.activePlayerId) ? PACE.attack : PACE.mine);
-  if ((next.combatAssignments?.length ?? 0) > (prev.combatAssignments?.length ?? 0)) bump(ai(next.activePlayerId) ? PACE.block / 2 : PACE.block); // time to see who blocks whom
+  if ([...attacking(next)].some((id) => !wasAtt.has(id))) bump(!myTurn ? PACE.attack : PACE.mine);
+  if ((next.combatAssignments?.length ?? 0) > (prev.combatAssignments?.length ?? 0)) bump(!myTurn ? PACE.block / 2 : PACE.block); // time to see who blocks whom
   // combat damage: time for the attackers' swings (fx.ts) before the game moves on
   const dmg = (s: string) => s === "combatDamage" || s === "combatFirstStrikeDamage";
-  if (wasAtt.size && dmg(next.step) && next.step !== prev.step) bump(ai(next.activePlayerId) ? PACE.combat : PACE.combatMine);
+  if (wasAtt.size && dmg(next.step) && next.step !== prev.step) bump(!myTurn ? PACE.combat : PACE.combatMine);
   for (const p of next.players) if (prev.players.find((q) => q.id === p.id)?.life !== p.life) bump(PACE.life);
   return { ms, aiStep };
 }
@@ -425,7 +443,7 @@ function diffViews(prev: GameViewDto, next: GameViewDto, lifeSet: Set<string>, i
   const says = (id: string, verb: string) => `${pname(id)} ${human.has(id) ? verb : verb + "s"}`; // all our verbs take a plain -s
 
   if (next.turn !== prev.turn) {
-    out.push({ text: `Turn ${next.turn}: ${pname(next.activePlayerId)}`, who: "sys", turnHeader: true });
+    out.push({ text: `Turn ${next.turn}: ${isFriend ? (isFriend(next.activePlayerId) ? "your team" : "the enemies") : pname(next.activePlayerId)}`, who: "sys", turnHeader: true });
   }
 
   // spells and abilities put on the stack
@@ -487,8 +505,12 @@ function diffViews(prev: GameViewDto, next: GameViewDto, lifeSet: Set<string>, i
   const wasAtt = attacking(prev);
   const newAtt = [...attacking(next)].filter((id) => !wasAtt.has(id));
   if (newAtt.length) {
-    const names = newAtt.map((id) => nameOf(b.get(id)?.card)).join(", ");
-    out.push({ text: `${says(next.activePlayerId, "attack")} with ${names}`, who: who(next.activePlayerId) });
+    // teammates attack together, each with their own creatures
+    const boss = (id: string) => { const c = b.get(id)?.card; return isFriend && c && isVisible(c) ? c.controllerId : next.activePlayerId; };
+    for (const p of new Set(newAtt.map(boss))) {
+      const names = newAtt.filter((id) => boss(id) === p).map((id) => nameOf(b.get(id)?.card)).join(", ");
+      out.push({ text: `${says(p, "attack")} with ${names}`, who: who(p) });
+    }
   }
 
   // blockers declared

@@ -3,7 +3,7 @@
 import { imageByName, artCrop, relicPic, onImagesUpdate, preloadCards } from "./cardimg.ts";
 import { explainKeyword } from "./vendor/keywords.js";
 import type { CardView, GameViewDto, Prompt, PromptOutput, TargetRef, AvailableAction, StepKind } from "@manabrew/protocol";
-import { Duel, isVisible, type LogEntry } from "./duel.ts";
+import { Duel, isVisible, promptIdOf, type LogEntry } from "./duel.ts";
 import { WHITE_TEST_DECK } from "./decks.ts";
 import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import { relicByName, relicRarity, relicTone, startingLifeOf, type Loadout } from "./relics.ts";
@@ -46,10 +46,9 @@ function soundsFor(events: GameEvent[], beats: Beats) {
 /** The AI's deck outside a run (a plain duel). */
 const OPPONENT_DECK = { ...WHITE_TEST_DECK, name: "White Test Deck" };
 /** What the AI is called on the table and in the log. */
-const aiName = () => {
-  const active = duel.view?.activePlayerId;
-  return duel.coop && active && active !== duel.me?.id ? duel.playerName(active) : duel.opponent?.name ?? "The AI";
-};
+const aiName = () => duel.opponent?.name ?? "The AI";
+/** With a friend: the partner's name. */
+const mateName = () => duel.mate?.name ?? "your friend";
 
 declare global {
   interface Window {
@@ -230,8 +229,8 @@ function announcements(hit: number) {
   if (v.turn < 1 || key === announcedTurn) return;
   announcedTurn = key;
   if (!fx.live) return;
-  const mine = v.activePlayerId === duel.me?.id;
-  fx.announce(mine ? "Your turn" : aiName(), duel.isFriend(v.activePlayerId) ? "mine" : "theirs", 1050, `Turn ${v.turn}`);
+  const mine = duel.myTurn;
+  fx.announce(duel.coop ? (mine ? "Your team's turn" : "The enemies' turn") : mine ? "Your turn" : aiName(), mine ? "mine" : "theirs", 1050, `Turn ${v.turn}`);
   fx.hold(750);
 }
 
@@ -330,12 +329,11 @@ function hasRealAction(p: Prompt) {
 // Smart stops: the steps where you get priority even with nothing on the stack (if you can do anything at all).
 const MY_STOPS = new Set<StepKind>(["main1", "main2", "combatDeclareBlockers"]); // play cards; tricks after blocks
 const AI_STOPS = new Set<StepKind>(["combatDeclareAttackers", "combatDeclareBlockers", "endOfTurn"]); // tricks, end-of-turn plays
-const FRIEND_STOPS = new Set<StepKind>(["combatDeclareBlockers"]); // help a friend's fight
 
 /** Whether priority passes by itself, given how the table stands. */
 function passes(p: Prompt, v: GameViewDto): boolean {
   if (p.input.type !== "chooseAction") return false;
-  const myTurn = v.activePlayerId === duel.me?.id;
+  const myTurn = duel.coop ? duel.isFriend(v.activePlayerId) : v.activePlayerId === duel.me?.id;
   const aiOnStack = v.stack.some((s) => !duel.isFriend(s.controllerId));
   if (ui.passMode === "endTurn" && !myTurn) ui.passMode = null;
   if (ui.passMode === "toMyTurn" && myTurn) ui.passMode = null;
@@ -347,7 +345,27 @@ function passes(p: Prompt, v: GameViewDto): boolean {
   if (!hasRealAction(p)) return true;
   if (aiOnStack) return false; // always get the chance to answer the AI
   if (v.stack.length) return true; // only our own spells: let them resolve
-  return !(myTurn ? MY_STOPS : duel.isFriend(v.activePlayerId) ? FRIEND_STOPS : AI_STOPS).has(v.step);
+  return !(myTurn ? MY_STOPS : AI_STOPS).has(v.step);
+}
+/** With a friend: I passed, my partner still thinks, and there would be something to go back to. */
+function canUnpass(): boolean {
+  const p = duel.passed, v = duel.view;
+  if (!duel.coop || !p || !v || duel.prompt || v.gameOver) return false;
+  const mode = ui.passMode;
+  ui.passMode = null;
+  const stops = !passes(p, v);
+  ui.passMode = mode;
+  return stops;
+}
+/** Nothing to decide for me right now: who is the table waiting for? */
+function waitingText(v: GameViewDto): string {
+  if (!duel.coop) return duel.myTurn ? "Moving on…" : `${esc(aiName())} is playing…`;
+  const mate = esc(mateName());
+  if (v.turn < 1) return "The others are looking at their opening hands…";
+  if (duel.passed && !duel.myTurn) return canUnpass() ? `Waiting for ${mate}…` : "The enemies are playing…";
+  if (duel.passed) return `You're done. Waiting for ${mate}…`;
+  if (duel.myTurn) return v.step === "combatDeclareAttackers" || v.step === "combatBegin" ? `You attack together: waiting for ${mate}'s attackers…` : `Waiting for ${mate}…`;
+  return v.step === "combatDeclareAttackers" || v.step === "combatDeclareBlockers" ? `You block together: waiting for ${mate}…` : "The enemies are playing…";
 }
 
 /** Smart stops: pass priority when nothing can be done or the step isn't worth stopping at, and during End turn / To my turn. */
@@ -643,11 +661,13 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
   const gy = duel.zone(p.id, "graveyard")?.count ?? 0;
   const ex = duel.zone(p.id, "exile")?.count ?? 0;
   const handCount = duel.zone(p.id, "hand")?.count ?? 0;
-  const active = duel.view?.activePlayerId === p.id ? " active" : "";
+  const active = duel.view?.activePlayerId === p.id || (duel.coop && duel.isFriend(p.id) === duel.myTurn) ? " active" : ""; // a team's turn is both players' turn
   const tgt = targetState("player", p.id) + " " + targetedByAi(p.id);
   const pool = Object.entries(p.manaPool ?? {}).filter(([, n]) => n).map(([c, n]) => `${n}${c}`).join(" ");
   const marks = Object.entries(p.counters ?? {}).filter(([, n]) => n).filter(([k]) => !/poison/i.test(k)).map(([k, n]) => `${n} ${k}`).join(", "); // Meren's experience
-  const poison = Object.entries(p.counters ?? {}).find(([k]) => /poison/i.test(k))?.[1] ?? 0;
+  // a team shares its poison and loses at fifteen
+  const poisonOf = (q: typeof p) => Object.entries(q.counters ?? {}).find(([k]) => /poison/i.test(k))?.[1] ?? 0, deadly = duel.coop ? 15 : 10;
+  const poison = duel.coop ? duel.view!.players.filter((q) => duel.isFriend(q.id) === duel.isFriend(p.id)).reduce((n, q) => n + poisonOf(q), 0) : poisonOf(p);
   const gyCards = (duel.zone(p.id, "graveyard")?.cards ?? []).filter(isVisible);
   const gyTop = gyCards[gyCards.length - 1];
   const exCards = (duel.zone(p.id, "exile")?.cards ?? []).filter(isVisible);
@@ -673,7 +693,7 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
   return `<div class="plate ${side}${active} ${mate ? "mate" : ""} ${tgt}" data-player="${esc(p.id)}">
     <div class="avatar">${art ? `<img src="${esc(art)}" alt="">` : `<span>☀</span>`}</div>
     <div class="life ${life <= 5 ? "hurt" : ""}">${lifeHeld.get(p.id) ?? life}</div>
-    ${poison ? `<div class="poison ${poison >= 7 ? "near" : ""}" title="Poison counters: ten of them and the duel is lost">☠ ${poison}/10</div>` : ""}
+    ${poison ? `<div class="poison ${poison >= deadly - 3 ? "near" : ""}" title="Poison counters: ${duel.coop ? "fifteen on a team" : "ten of them"} and the duel is lost">☠ ${poison}/${deadly}</div>` : ""}
     <div class="pname">${esc(seat && !p.isHuman ? seat.name : ch ? ch.name : side === "me" ? "You" : p.name)}</div>
     <div class="relics ${relicCards.length > 8 ? "many" : ""}">${relics}</div>
     <div class="piles">${piles}</div>
@@ -704,7 +724,7 @@ const SUBSTEP: Partial<Record<StepKind, string>> = {
 };
 
 function phaseTrack(v: GameViewDto) {
-  const mine = v.activePlayerId === duel.me?.id;
+  const mine = duel.myTurn;
   const at = PHASES.findIndex(([, steps]) => steps.includes(v.step));
   // on your turn the phases ahead are buttons: Combat, Main 2, End
   const type = inputType(), free = mine && !v.stack.length && !v.gameOver && (type === "chooseAction" || type === "chooseAttackers");
@@ -714,8 +734,8 @@ function phaseTrack(v: GameViewDto) {
     const inner = `<span>${label}</span><small>${i === at && steps.length > 1 ? SUBSTEP[v.step] ?? "" : ""}</small>`, cls = `ph ${i < at ? "past" : i === at ? "now" : ""}`;
     return free && i > at && GO[i] ? `<button class="${cls} go" data-do="phase" data-v="${GO[i]}" title="${WHAT[i]}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
   }).join(`<i class="sep"></i>`);
-  const ours = duel.isFriend(v.activePlayerId);
-  return `<div class="turnbanner ${ours ? "mine" : "theirs"}"><span class="n">Turn ${v.turn}</span>${mine ? "Your turn" : `${esc(aiName())}'s turn`}</div>
+  const ours = mine;
+  return `<div class="turnbanner ${ours ? "mine" : "theirs"}"><span class="n">Turn ${v.turn}</span>${duel.coop ? (mine ? "Your team's turn" : "Enemies' turn") : mine ? "Your turn" : `${esc(aiName())}'s turn`}</div>
     <div class="phases ${ours ? "mine" : "theirs"}">${phases}</div>`;
 }
 
@@ -778,7 +798,7 @@ function half(ownerId: string, side: "mine" | "them") {
 /** Two against two: whose half of the field this is. */
 function halfName(ownerId: string) {
   const seat = duel.seatOf(ownerId);
-  return seat ? `<span class="half-name ${duel.view!.activePlayerId === ownerId ? "now" : ""}">${esc(ownerId === duel.me?.id ? "You" : seat.name)}</span>` : "";
+  return seat ? `<span class="half-name ${duel.isFriend(ownerId) === duel.myTurn ? "now" : ""}">${esc(ownerId === duel.me?.id ? "You" : seat.name)}</span>` : "";
 }
 function rowHtml(cards: Visible[], cls: string, empty: string) {
   return `<div class="row ${cls}" style="--n:${Math.max(cards.length, 1)}" data-empty="${esc(empty)}">${cards.map(permHtml).join("")}</div>`;
@@ -903,13 +923,13 @@ function promptBar(): string {
   const p = P();
   const v = duel.view!;
   if (v.gameOver) return resultBar(v);
-  if (!p) return `<div class="promptbar waiting"><span class="msg">${duel.coop && v.turn < 1 ? "The others are looking at their opening hands…" : v.activePlayerId === duel.me?.id ? (duel.coop ? "Waiting for the others…" : "Moving on…") : `${esc(aiName())} is playing…`}</span></div>`;
+  if (!p) return `<div class="promptbar waiting"><span class="msg">${waitingText(v)}</span>${canUnpass() ? `<div class="buttons"><button class="btn" data-do="unpass" title="Go back: there's something you still want to do">Not yet</button></div>` : ""}</div>`;
   const i = p.input;
   const src = p.sourceCard ? ` <small>${esc(p.sourceCard.identity.name)}${p.sourceAbilityText ? ": " + esc(p.sourceAbilityText) : ""}</small>` : "";
   switch (i.type) {
     case "chooseAction": {
       const castable = i.actions.some((a) => a.type === "cast" || (a.type === "activateAbility" && !a.isManaAbility));
-      const myTurn = v.activePlayerId === duel.me?.id;
+      const myTurn = duel.myTurn, partner = duel.partnerPassed ? ` <small>${esc(mateName())} is done and waits for you.</small>` : "";
       const top = v.stack[v.stack.length - 1];
       const btn = (d: string, label: string, primary = false, title = "") =>
         `<button class="btn ${primary ? "primary" : ""}" data-do="${d}"${title ? ` title="${esc(title)}"` : ""}>${label}</button>`;
@@ -921,12 +941,12 @@ function promptBar(): string {
         return bar(msg, btn("pass", "Let it resolve", true));
       }
       if (myTurn && v.step === "main1")
-        return bar(castable ? "Play a card (green glow), or move on." : "Nothing left to play.", btn("pass", "Go to combat", true, "Move to the attack step") + btn("endTurn", "End turn", false, "Skip combat and end your turn"));
+        return bar((castable ? "Play a card (green glow), or move on." : "Nothing left to play.") + partner, btn("pass", "Go to combat", true, "Move to the attack step") + btn("endTurn", "End turn", false, "Skip combat and end your turn"));
       if (myTurn && (v.step === "main2" || v.step === "endOfTurn" || v.step === "cleanup"))
-        return bar(castable ? "Play a card (green glow), or end your turn." : "Nothing left to play.", btn("endTurn", "End turn", true));
+        return bar((castable ? "Play a card (green glow), or end your turn." : "Nothing left to play.") + partner, btn("endTurn", "End turn", true));
       if (myTurn) // no End turn here: combat always leads to the second main phase
         return bar(`${STEP_NAME[v.step] ?? v.step}: ${castable ? "you can play an instant (green glow)." : "nothing to do."}${blockList()}`, btn("pass", "Continue", true, "Go to the next step") + (phaseOf(v.step) === 2 ? "" : btn("endTurn", "End turn")));
-      return bar(`${esc(aiName())}'s turn, ${STEP_NAME[v.step] ?? v.step}: ${castable ? "you can play an instant (green glow)." : "nothing to do."}${blockList()}`,
+      return bar(`${duel.coop ? "The enemies'" : `${esc(aiName())}'s`} turn, ${STEP_NAME[v.step] ?? v.step}: ${castable ? "you can play an instant (green glow)." : "nothing to do."}${blockList()}`,
         btn("pass", "Continue", true, "Go to the next step") + btn("toMyTurn", "Skip to my turn", false, "Pass until your turn (stops if the AI casts something)"));
     }
     case "payManaCost":
@@ -1322,7 +1342,7 @@ function openCoop(role: "host" | "guest", code: string) {
       document.body.dataset.screen = "duel";
       document.body.classList.remove("in-run");
       setBackdrop(PLANES[0], coopFoe);
-      showVersus(`${seats[1].name} & ${seats[3].name}`, seats[1].life, seats[0].life, `${seats[0].name} & ${seats[2].name}`, seats[1].art);
+      showVersus(`${seats[2].name} & ${seats[3].name}`, seats[2].life, seats[0].life, `${seats[0].name} & ${seats[1].name}`, seats[2].art);
       void preloadCards([...seats.map((s) => s.art), ...[...foes.map((e) => e.deck), coop!.me.deck, coop!.friend?.deck].flatMap((d) => d?.cards.map((c) => ({ name: c.name, set: c.setCode })) ?? [])]).catch(() => {});
       render();
     },
@@ -1352,7 +1372,7 @@ function lobbyHtml() {
   const c = coop!, them = CHARACTERS.find((x) => x.id === c.friend?.charId);
   const status = c.lost ? esc(c.lost) : c.trouble ? esc(c.trouble) : c.away ? "The connection dropped. Reconnecting…" : !c.friend ? (c.role === "host" ? "Waiting for your friend to open the link…" : "Connecting to your friend…")
     : `Your friend is here${them ? ` and ${c.friend.ready ? "ready as" : "looking at"} ${esc(them.name)}` : ""}.`;
-  return `<div class="lobby"><span class="tag">Two against two · ${TEAM_LIFE} life together</span>
+  return `<div class="lobby"><span class="tag">Two-Headed Giant · you share your turns and ${TEAM_LIFE} life</span>
     ${c.role === "host" && !c.friend && c.line !== "away" ? `<p>Send this link to your friend and keep this page open:</p><div class="invite"><input readonly value="${esc(c.inviteUrl)}" aria-label="Invite link"><button class="btn" data-do="coopCopy">Copy</button></div>` : ""}
     <p class="hint">${status} ${c.starting ? "The duel is starting…" : "Choose your character above. Your deck is built from five fresh packs."}</p>
     <div class="sel-buttons"><button class="btn big" data-do="coopLeave">Leave</button>
@@ -1481,10 +1501,14 @@ document.addEventListener("click", (ev) => {
     if (d === "begin") { const ch = CHARACTERS.find((c) => c.id === ui.picked); if (ch) askFirstPlane(ch); return; }
     if (d === "continueRun") return showRun();
     if (d === "toRun") return showRun();
+    if (d === "unpass") { const q = duel.passed; ui.passMode = null; if (q) coop?.unpass(promptIdOf(q)); return; }
     if (!p) return;
     const i = p.input as any;
     switch (d) {
-      case "pass": return pass();
+      case "pass":
+        // the partner may still play cards before the team moves on: that doesn't ask me again
+        if (duel.coop && duel.myTurn && duel.view!.step === "main1" && !duel.view!.stack.length) ui.passMode = "combat";
+        return pass();
       case "endTurn": ui.passMode = "endTurn"; return pass();
       case "phase": {
         const to = doEl.dataset.v as "combat" | "main2" | "endTurn";

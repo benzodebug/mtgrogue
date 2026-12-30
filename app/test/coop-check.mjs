@@ -1,6 +1,7 @@
 // Real-browser check of playing with a friend (src/coop.ts): two windows of one browser. The host opens a table, the
 // friend opens the link, both get ready, and the duel bot plays both sides to the end. Checked along the way: four seats,
-// one life per team on both pages, each page shows its own hand only, attacks on the second enemy, layout; afterwards
+// one life and one turn per team on both pages (both are asked at the same time, a pass can be taken back),
+// each page shows its own hand only, attacks on the second enemy, layout; afterwards
 // both play again, and the friend leaves in the middle.
 // RW_ONLINE=direct or =relay: the same over the internet's way (src/online.ts, api/room.js with a store in memory), and in the first
 // duel the line is cut, the friend reloads the page, and a stranger opens the link. RW_URL=<site> uses that site's own meeting point.
@@ -21,7 +22,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 const secs = () => ((Date.now() - t0) / 1000).toFixed(1);
 const STEP = fs.readFileSync("test/browser-duel.mjs", "utf8").match(/const STEP = `([\s\S]*?)`;\r?\n/)[1]
-  .replace("v.turn % 4 === 0", "v.turn % 13 > 10"); // with four players every fourth turn is always the same one's
+  .replace("v.turn % 4 === 0", "v.turn % 7 > 5") // the teams take turns: every fourth turn would always be the same team's
+  .replace("if (!p) return", "if (!p && d.myTurn && window.__rw.duel.passed) { window.__waits = (window.__waits ?? 0) + 1; }\n  if (!p) return");
 
 const server = spawn(process.execPath, ["launcher/serve.mjs", String(PORT)], { stdio: "ignore", env: { ...process.env, RW_NO_OPEN: "1" } });
 const chrome = spawn(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-coop" + N)}`,
@@ -121,6 +123,30 @@ try {
   await each((p) => p.shot("2-lobby"));
   console.log(`[${secs()}s] pictures taken`);
 
+  // the team's first main phase: both are asked at the same moment; one passes, sees "Not yet", takes it back, and is asked again
+  let sharedTurn = false;
+  const shared = async () => {
+    const look = () => each((p) => p.ev(`(() => { const d = window.__rw.duel; return { mine: d.myTurn, turn: d.view?.turn, step: d.view?.step, type: d.prompt?.input.type, stack: d.view?.stack.length, active: document.querySelectorAll(".plate.me.active").length }; })()`));
+    const asked = (x) => x.mine && x.step === "main1" && x.type === "chooseAction" && !x.stack;
+    let q = await look();
+    // one page is asked already: the other one still shows what happened before (a person would need longer to decide)
+    for (let i = 0; i < 25 && !sharedTurn && q.some(asked) && !q.every(asked); i++) { await sleep(200); q = await look(); }
+    if (q[0].mine !== q[1].mine && q[0].turn === q[1].turn && q[0].turn > 0) return bad("the same turn is mine on one page only: " + JSON.stringify(q));
+    if (sharedTurn || !q.every(asked)) return;
+    sharedTurn = true;
+    if (q.some((x) => x.active !== 2)) bad("on the team's turn both plates should be lit: " + JSON.stringify(q));
+    await each((p) => p.shot("4-together"));
+    console.log(`[${secs()}s] turn ${q[0].turn}: both are asked in the first main phase; banner: ${await host.text(".turnbanner")}`);
+    await host.click('.promptbar [data-do="pass"]');
+    await host.until(`!!document.querySelector('.promptbar [data-do="unpass"]')`, "no Not yet button after passing first", 6);
+    await guest.until(`/is done and waits/.test(document.querySelector(".promptbar")?.innerText ?? "")`, "the friend isn't told that the host is done", 6);
+    console.log("  host waits:", await host.text(".promptbar"), "| friend sees:", await guest.text(".promptbar"));
+    await each((p) => p.shot("4-notyet"));
+    if ((await guest.ev(VIEW)).prompt !== "chooseAction" || (await guest.ev("window.__rw.duel.view.step")) !== "main1") bad("one pass moved the team on");
+    await host.click('.promptbar [data-do="unpass"]');
+    await host.until(`window.__rw.duel.prompt?.input.type === "chooseAction"`, "Not yet doesn't bring the question back", 6);
+    await guest.until(`!/is done and waits/.test(document.querySelector(".promptbar")?.innerText ?? "")`, "the note about the partner stays", 6);
+  };
   const start = async () => {
     await guest.click('[data-do="coopReady"]');
     // opening hands are asked one player at a time: both see the table, one of them is asked
@@ -167,6 +193,7 @@ try {
     let over = false, focused = 0, stuck = 0, last = "", shots = new Set(), uneven = [0, 0];
     const stackSeen = new Set(), lifeSeen = new Set(), attacked = new Set();
     while (Date.now() - t0 < maxSeconds * 1000 && !over) {
+      await shared();
       const res = await each(async (p, i) => {
         const v = await p.ev(VIEW);
         if (!v) return { state: "waiting" };
@@ -207,6 +234,7 @@ try {
     console.log(`lives seen (us:them): ${[...lifeSeen].join(" ")}; enemies attacked: ${[...attacked].join(", ")}; aimed at the second enemy ${focused} times; views with uneven team life: ${uneven}`);
     if (over && attacked.size === 1 && focused) bad("only one of the enemies was ever attacked");
     if (process.env.RW_ATTACKS) for (const p of both) console.log(p.name, JSON.stringify(await p.ev("({ orders: window.__orders?.slice(0, 8), seen: window.__seen?.slice(0, 14) })"), null, 1));
+    if (!sharedTurn) bad("both were never asked together in a first main phase");
     if (!over) bad("the duel didn't end in time");
     else {
       if (uneven.some(Boolean)) bad("a team showed two different life totals");
