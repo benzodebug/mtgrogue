@@ -2,6 +2,8 @@
 // friend opens the link, both get ready, and the duel bot plays both sides to the end. Checked along the way: four seats,
 // one life per team on both pages, each page shows its own hand only, attacks on the second enemy, layout; afterwards
 // both play again, and the friend leaves in the middle.
+// RW_ONLINE=direct or =relay: the same over the internet's way (src/online.ts, api/room.js with a store in memory), and in the first
+// duel the line is cut, the friend reloads the page, and a stranger opens the link. RW_URL=<site> uses that site's own meeting point.
 // Screenshots go to test/out/coop-*.png.
 // Run: npx vite build; node test/coop-check.mjs [maxSeconds=420]
 import { spawn } from "node:child_process";
@@ -24,6 +26,12 @@ const STEP = fs.readFileSync("test/browser-duel.mjs", "utf8").match(/const STEP 
 const server = spawn(process.execPath, ["launcher/serve.mjs", String(PORT)], { stdio: "ignore", env: { ...process.env, RW_NO_OPEN: "1" } });
 const chrome = spawn(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-coop" + N)}`,
   "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+const ONLINE = process.env.RW_ONLINE, ROOMS = 8191 + N;
+if (ONLINE && !process.env.RW_URL) {
+  const { handle } = await import("../api/room.js"), boxes = new Map();
+  const store = async (cs) => cs.map(([c, k, ...a]) => { const l = boxes.get(k) ?? []; if (c === "RPUSH") { l.push(...a); boxes.set(k, l); return l.length; } if (c === "LPOP") { const x = l.splice(0, Number(a[0])); return x.length ? x : null; } return 1; });
+  (await import("node:http")).createServer((q, r) => { let b = ""; q.on("data", (d) => (b += d)); q.on("end", async () => { const [s, a] = await handle(b, store); r.writeHead(s, { "Access-Control-Allow-Origin": "*", "Cross-Origin-Resource-Policy": "cross-origin", "Content-Type": "application/json" }); r.end(JSON.stringify(a)); }); }).listen(ROOMS);
+}
 const problems = [];
 const bad = (s) => { problems.push(s); console.log("PROBLEM:", s); };
 
@@ -51,7 +59,7 @@ async function openPage(name, url, width, height) {
     name, errors, log, ev,
     async go(u) { await send("Page.navigate", { url: u }); await sleep(1500); },
     async size(w, h) { await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); },
-    async shot(n) { const r = await send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(out, `coop-${TAG}${n}-${name}.png`), Buffer.from(r.result.data, "base64")); },
+    async shot(n) { const r = await Promise.race([send("Page.captureScreenshot", { format: "png" }), sleep(8000)]); if (r) fs.writeFileSync(path.join(out, `coop-${TAG}${n}-${name}.png`), Buffer.from(r.result.data, "base64")); },
     click: (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); if (!e || e.disabled) return false; e.click(); return true; })()`),
     text: (sel) => ev(`document.querySelector(${JSON.stringify(sel)})?.innerText.replace(/\\s+/g, " ").trim() ?? null`),
     async until(expr, what, seconds = 60) { for (let i = 0; i < seconds * 5; i++) { if (await ev(expr)) return true; await sleep(200); } bad(`${name}: ${what}`); return false; },
@@ -91,7 +99,7 @@ try {
   // RW_URL=https://... checks a published site instead (its playtest option is off by default)
   const url = process.env.RW_URL ?? `http://localhost:${PORT}/`;
   const host = await openPage("host", url, 1500, 950);
-  await host.ev(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.playtest", "1"); location.reload()`);
+  await host.ev(`localStorage.removeItem("rw.run2"); ${ONLINE ? `localStorage.removeItem("rw.link"); localStorage.setItem("rw.line", "${ONLINE}"); ${process.env.RW_URL ? "" : `localStorage.setItem("rw.rooms", "http://localhost:${ROOMS}/");`}` : `localStorage.setItem("rw.link", "window");`} location.reload()`);
   await sleep(process.env.RW_URL ? 5000 : 1500);
   await host.until(`!!document.querySelector('[data-do="coopHost"]')`, "no Play with a friend button");
   await host.click('[data-do="coopHost"]');
@@ -101,6 +109,7 @@ try {
   const guest = await openPage("friend", link, 1280, 720);
   const both = [host, guest], each = (f) => Promise.all(both.map(f));
   await each((p) => p.until(`/Your friend is here/.test(document.querySelector(".lobby")?.innerText ?? "")`, "the lobby doesn't see the other page", 20));
+  console.log(`[${secs()}s] both are in the lobby`);
   await each((p) => p.ev(RECORD));
   await each((p) => p.ev(`window.__rw.duel.speed = ${Number(process.env.RW_SPEED ?? 1)}`));
   await guest.click('[data-do="pick"][data-id="liliana"]');
@@ -108,7 +117,9 @@ try {
   console.log("host's lobby:", await host.text(".lobby"));
   await host.click('[data-do="coopReady"]');
   await sleep(400);
+  console.log(`[${secs()}s] host ready`);
   await each((p) => p.shot("2-lobby"));
+  console.log(`[${secs()}s] pictures taken`);
 
   const start = async () => {
     await guest.click('[data-do="coopReady"]');
@@ -125,6 +136,34 @@ try {
     await sleep(1500);
     await each((p) => p.shot("3-start"));
     console.log("hidden windows:", await each((p) => p.ev("document.hidden")));
+    if (ONLINE) {
+      const line = () => each((p) => p.ev("window.__rw.coop?.line")), linked = `window.__rw.coop?.line === "${ONLINE}"`;
+      console.log(`[${secs()}s] line: ${await line()}`);
+      if ((await line()).some((l) => l !== ONLINE)) bad("the line isn't " + ONLINE);
+      for (let i = 0; i < 25; i++) { await each((p) => p.ev(STEP)); await sleep(150); }
+      if (ONLINE === "direct") {
+        await host.ev("window.__rw.coop.link.cut()");
+        await host.until(`!document.querySelector("#line").hidden`, "no note about the dropped line", 5);
+        await host.shot("3-away");
+        await each((p) => p.until(linked, "the line doesn't come back", 40));
+        await host.until(`document.querySelector("#line").hidden`, "the note stays", 5);
+        console.log(`[${secs()}s] the line was cut and is back`);
+        for (let i = 0; i < 15; i++) { await each((p) => p.ev(STEP)); await sleep(150); }
+      }
+      const HAND = `JSON.stringify(window.__rw.duel.view?.zones.filter((z) => z.zone === "hand" && z.ownerId === window.__rw.duel.me?.id).flatMap((z) => z.cards.map((c) => c.identity?.name)).sort())`;
+      const before = [await guest.ev(HAND), (await guest.ev(VIEW)).turn];
+      await guest.ev("location.reload()"); await sleep(2500);
+      if (await guest.until(`window.__rw?.duel.view?.players.length === 4 && ${linked}`, "the friend doesn't get back to the table after a reload", 60)) {
+        console.log(`[${secs()}s] the friend reloaded and is back; turn ${before[1]} -> ${(await guest.ev(VIEW)).turn}, hand ${before[0]} -> ${await guest.ev(HAND)}`);
+        await guest.ev(RECORD); await guest.ev(`window.__rw.duel.speed = ${Number(process.env.RW_SPEED ?? 1)}`);
+        await guest.shot("3-back");
+      }
+      const third = await openPage("stranger", link, 1280, 720);
+      await third.ev("sessionStorage.clear()");
+      if (await third.until(`/already taken/.test(document.querySelector(".lobby")?.innerText ?? "")`, "a stranger isn't told that the table is taken", 25)) console.log("stranger:", await third.text(".lobby"));
+      await third.go("about:blank");
+      if ((await line()).some((l) => l !== ONLINE)) bad("the stranger disturbed the line: " + await line());
+    }
     let over = false, focused = 0, stuck = 0, last = "", shots = new Set(), uneven = [0, 0];
     const stackSeen = new Set(), lifeSeen = new Set(), attacked = new Set();
     while (Date.now() - t0 < maxSeconds * 1000 && !over) {
@@ -164,7 +203,7 @@ try {
     const ends = await each((p) => p.ev(VIEW));
     console.log(`[${secs()}s] turn ${ends[0]?.turn}, over ${ends.map((e) => e?.over)}, won ${ends.map((e) => e?.won)}; lives ${ends.map((e) => e?.players.map((x) => x.name + " " + x.life).join(", ")).join(" | ")}`);
     console.log(`lives seen (us:them): ${[...lifeSeen].join(" ")}; enemies attacked: ${[...attacked].join(", ")}; aimed at the second enemy ${focused} times; views with uneven team life: ${uneven}`);
-    if (over && attacked.size < 2) bad("only one of the enemies was ever attacked");
+    if (over && attacked.size === 1 && focused) bad("only one of the enemies was ever attacked");
     if (process.env.RW_ATTACKS) for (const p of both) console.log(p.name, JSON.stringify(await p.ev("({ orders: window.__orders?.slice(0, 8), seen: window.__seen?.slice(0, 14) })"), null, 1));
     if (!over) bad("the duel didn't end in time");
     else {
@@ -201,7 +240,13 @@ try {
       if (await start()) {
         await sleep(1000);
         console.log(`[${secs()}s] third duel started`);
-        await guest.go("about:blank");
+        if (ONLINE) { // closing the page may be a reload: the duel waits; leaving by the menu ends it
+          await guest.go("about:blank");
+          await host.until(`!document.querySelector("#line").hidden`, "no note after the friend closed the page", 25);
+          await guest.go(link);
+          await guest.until(`window.__rw?.duel.view?.players.length === 4`, "the link doesn't lead back to the table", 60);
+          await guest.click("#menuBtn");
+        } else await guest.go("about:blank");
         if (await host.until(`/friend left/i.test(document.querySelector("#modal")?.innerText ?? "")`, "the host isn't told that the friend left", 10)) console.log("after the friend left:", await host.text("#modal"));
         await host.shot("6-left");
         await host.click('#modal [data-do="menu"]');

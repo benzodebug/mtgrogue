@@ -1206,3 +1206,10 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 .first-plane .boss-opt b { font-size: 24px; } .first-plane .boss-opt p { font-size: 14.5px; } .first-plane .boss-opt small { font-size: 13px; }
 .first-plane > .btn { min-width: 200px; }
 @media (max-height: 760px) { .first-plane { gap: 8px; } .first-plane h1 { font-size: 28px; } .fp-who img { width: 38px; height: 38px; } .first-plane .plane-opts .boss-opt > img { height: 26vh; } }
+
+/* a duel with a friend: their connection is down */
+.line-note { position: fixed; top: 48px; left: 50%; translate: -50% 0; z-index: 60; padding: 6px 16px; border-radius: 999px; pointer-events: none; font: 600 13px var(--ui, inherit); color: #ffe2b8; background: #2a1a0cf2; border: 1px solid #a8743a; box-shadow: 0 4px 14px rgba(0, 0, 0, .6); }
+.line-note[hidden] { display: none; }
+
+/* the lobby needs the room: Ready must be in sight */
+.hero-info:has(.lobby) .facts, .hero-info:has(.lobby) .signature .hint { display: none; }

@@ -1,7 +1,8 @@
 // Playing with a friend: two people against two enemies on one board, one life total per team.
 // The host's page runs the rules engine (our own build with teams, public/engine, see engine/README.md). The friend's page
 // has no engine: it gets the friend's own view and prompts through a Link and sends the answers back.
-// The Link is the only part that knows how the two pages reach each other. For now that's two windows of one browser.
+// The Link is the only part that knows how the two pages reach each other: over the internet (online.ts), or two windows of one
+// browser (for tests: localStorage rw.link = "window").
 import { createForgeEngine, type ForgeEngine } from "@manabrew/forge-wasm";
 import { createSeat, noteSeatMessage, readSeatMessage } from "@manabrew/forge-wasm/seat";
 import type { DirectiveInput, PromptOutput } from "@manabrew/protocol";
@@ -14,25 +15,30 @@ import type { Enemy } from "./planes/types.ts";
 import { seatSetup, startingLifeOf, type Loadout, type Relic } from "./relics.ts";
 import { DECK_RULES, PLAYER, easedDeck, enemyLife, toDecklist, headStart } from "./run.ts";
 import { startingPacks } from "./startpacks.ts";
+import { OnlineLink, inviteBase, type LineState } from "./online.ts";
 
 /** A place at the table, in the engine's order: host, enemy, friend, enemy. */
 export interface CoopSeat { name: string; team: 0 | 1; life: number; art: { name: string; set: string } }
 /** The two players' shared life before relics (as in Two-Headed Giant). */
 export const TEAM_LIFE = 30;
 /** Both pages must be the same version of the game: raise it when the messages change. */
-const PROTOCOL = 1;
+const PROTOCOL = 2;
 const HOST = 0, FRIEND = 2;
 
 export type Msg =
   | { t: "hello"; v: number; id: string }
   | { t: "lobby"; charId: string; ready: boolean; deck?: Decklist }
-  | { t: "start"; seats: CoopSeat[]; foes: string[] }
+  | { t: "start"; seats: CoopSeat[]; foes: string[]; you: string }
   | { t: "engine"; message: any }
   | { t: "respond"; promptId: number; action: PromptOutput }
   | { t: "directive"; directive: DirectiveInput }
   | { t: "bye"; why?: string };
 
-export interface Link { send(m: Msg): void; close(): void; onMessage: (m: Msg) => void }
+export interface Link {
+  send(m: Msg): void; close(): void; onMessage: (m: Msg) => void;
+  /** The line can drop and come back; a friend who reloads the page is let in again (the link itself keeps strangers out). */
+  resumes?: boolean;
+}
 
 /** Two windows of the same browser. */
 class WindowLink implements Link {
@@ -70,20 +76,32 @@ export class Coop {
   lost: string | null = null;
   starting = false;
   private link: Link;
+  /** The friend's last view and the question they still have to answer: for when they come back on a fresh page. */
+  private lastStart: Msg | null = null;
+  private lastState: any = null;
+  private lastPrompt: any = null;
   private local: ForgeEngine | null = null;
   private id = crypto.randomUUID();
   private friendId: string | null = null;
-  private leave = () => this.link.send({ t: "bye" });
+  private leave = () => {
+    if (!(this.link instanceof OnlineLink)) this.link.send({ t: "bye" });
+    else if (this.role === "host") this.link.goodbye("Your friend closed the game."); // a friend who reloads comes back
+  };
 
   constructor(readonly role: "host" | "guest", readonly code: string, charId: string, private ev: CoopEvents) {
     this.me = { charId, ready: false };
-    this.link = new WindowLink(code);
+    this.link = localStorage.getItem("rw.link") === "window" ? new WindowLink(code) : new OnlineLink(role, code, () => this.ev.lobby());
     this.link.onMessage = (m) => this.receive(m);
     addEventListener("pagehide", this.leave);
     if (role === "guest") this.hello();
   }
   static newCode() { const abc = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"; return Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => abc[b % abc.length]).join(""); }
-  get inviteUrl() { return `${location.origin}${location.pathname}?with=${this.code}`; }
+  get inviteUrl() { return `${inviteBase()}?with=${this.code}`; }
+  /** How the two are connected (null: two windows of one browser), and what to tell when it takes long. */
+  get line(): LineState | null { return this.link instanceof OnlineLink ? this.link.state : null; }
+  get trouble() { return this.link instanceof OnlineLink ? this.link.trouble : null; }
+  /** The friend's connection dropped; the game waits for it. */
+  get away() { return this.line === "away" && !this.lost; }
 
   private hello() { this.link.send({ t: "hello", v: PROTOCOL, id: this.id }); }
   private tell() { this.link.send({ t: "lobby", ...this.me }); }
@@ -101,24 +119,29 @@ export class Coop {
 
   close() {
     removeEventListener("pagehide", this.leave);
-    this.link.send({ t: "bye" });
+    if (!this.link.resumes) this.link.send({ t: "bye" });
     this.stopEngine();
-    setTimeout(() => this.link.close(), 100);
+    if (this.link.resumes) this.link.close(); else setTimeout(() => this.link.close(), 100);
   }
-  private stopEngine() { this.local?.dispose(); this.local = null; }
+  private stopEngine() { this.local?.dispose(); this.local = null; this.lastStart = this.lastState = this.lastPrompt = null; }
 
   private receive(m: Msg) {
     switch (m.t) {
       case "hello":
         if (this.role === "host") {
           if (m.v !== PROTOCOL) return this.link.send({ t: "bye", why: "The two of you have different versions of the game. Reload both pages." });
-          if (this.friendId && this.friendId !== m.id && !this.lost) return; // the table is full
+          if (this.friendId && this.friendId !== m.id && !this.lost && !this.link.resumes) return; // the table is full
           this.friendId = m.id;
           this.lost = null;
           this.hello();
         } else if (m.v !== PROTOCOL) this.lost = "The two of you have different versions of the game. Reload both pages.";
         this.friend ??= { charId: "", ready: false };
         this.tell();
+        // back in the middle of a duel: the table as it is, and the question that was open
+        if (this.role === "host" && this.starting && this.lastStart) {
+          this.link.send(this.lastStart);
+          for (const message of [this.lastState, this.lastPrompt]) if (message) this.link.send({ t: "engine", message });
+        }
         return this.ev.lobby();
       case "lobby":
         this.friend = { charId: m.charId, ready: m.ready, deck: m.deck };
@@ -134,12 +157,14 @@ export class Coop {
       case "start":
         if (this.role !== "guest") return;
         this.starting = true;
+        this.me.charId = m.you;
         this.ev.start(m.seats, m.foes.map((id) => enemyById(id)!));
         return this.ev.engine(this.remoteEngine());
       case "engine":
         if (this.role === "guest" && this.starting) this.ev.message(m.message);
         return;
       case "respond":
+        if (Number(this.lastPrompt?.prompt.promptId) === Number(m.promptId)) this.lastPrompt = null;
         try { this.local?.respond(m.promptId, m.action, `player-${FRIEND}`); } catch (e) { console.warn("friend's answer", e); }
         return;
       case "directive":
@@ -182,7 +207,8 @@ export class Coop {
         { name: heroes[1]!.name + (twins ? " II" : ""), team: 0, life: startingLifeOf(loadouts[2]), art: heroes[1]!.portrait },
         { name: foes[1].name, team: 1, life: startingLifeOf(loadouts[3]), art: foes[1].portrait },
       ];
-      this.link.send({ t: "start", seats, foes: foes.map((e) => e.id) });
+      this.lastState = this.lastPrompt = null;
+      this.link.send((this.lastStart = { t: "start", seats, foes: foes.map((e) => e.id), you: b.charId }));
       this.ev.start(seats, foes);
       const setup = seatSetup(loadouts);
       const forge = decks.map((d, i) => ({ ...toForgeDeck(d), format: "commander", commanders: setup.commanders[i] }));
@@ -209,7 +235,10 @@ export class Coop {
       workerUrl: new URL("worker.js", base), launcherUrl: new URL("forgeharness.js", base), wasmUrl: new URL("forgeharness.js.wasm", base),
       onMessage: (message, slot) => {
         if (!slot) this.ev.message(message);
-        else if (slot === `player-${FRIEND}`) this.link.send({ t: "engine", message });
+        else if (slot === `player-${FRIEND}`) {
+          if (message.kind === "state") this.lastState = message; else if (message.kind === "prompt") this.lastPrompt = message;
+          this.link.send({ t: "engine", message });
+        }
         else if (message.kind === "prompt") {
           // notes for the whole table (the roll for the first player) also wait for the seats the AI plays
           const type = message.prompt.input.type as string;

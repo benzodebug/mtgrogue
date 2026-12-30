@@ -167,7 +167,7 @@ function renderSelect() {
         ${coop ? lobbyHtml() : `<div class="sel-buttons">
           ${openRun ? `<button class="btn big" data-do="continueRun">Continue ${esc(CHARACTERS.find((c) => c.id === openRun.charId)?.name ?? "")}'s run</button>` : ""}
           <button class="btn primary big" data-do="begin" ${ch.playable ? "" : "disabled"}>${ready ? "Begin run" : "Begin run (loading the rules engine…)"}</button>
-          ${playtest() ? `<button class="btn big" data-do="coopHost" title="Two against two. For now only a test: your friend's seat opens in a second window of this browser">With a friend</button>` : ""}
+          <button class="btn big" data-do="coopHost" title="One duel, two against two: you send a friend a link and play on one board with shared life">With a friend</button>
         </div>`}
       </div>
     </div>`;
@@ -273,6 +273,7 @@ function markFresh() {
 }
 window.__rw = {
   duel, ui, run,
+  get coop() { return coop; },
   /** Tests: end the current run duel as a win with this much life left, as if the game had been played out. */
   winFight: (life: number) => { const r = run(); if (!r?.fight) return false; ui.duelScored = true; finishFight(r, true, life); showRun(); return true; },
 };
@@ -1310,7 +1311,7 @@ let coop: Coop | null = null;
 let coopFoe: Enemy | null = null;
 function openCoop(role: "host" | "guest", code: string) {
   coop = new Coop(role, code, ui.picked, {
-    lobby: () => { if (ui.screen === "select") renderSelect(); else if (duel.coop) render(); },
+    lobby: () => { showLine(); if (ui.screen === "select") renderSelect(); else if (duel.coop) render(); },
     start: (seats, foes) => {
       ui.opponent = null;
       ui.character = CHARACTERS.find((c) => c.id === coop!.me.charId) ?? null;
@@ -1331,9 +1332,17 @@ function openCoop(role: "host" | "guest", code: string) {
   });
   renderSelect();
 }
+/** In a duel: a small note while the friend's connection is down. The board stays as it is. */
+function showLine() {
+  const el = $("#line"), away = !!coop?.away && !!duel.coop && !duel.view?.gameOver;
+  el.hidden = !away;
+  if (away) el.textContent = coop!.role === "host" ? "Your friend's connection dropped. The duel waits for them…" : "The connection dropped. Reconnecting…";
+}
 function leaveCoop() {
   coop?.close();
   coop = null;
+  showLine();
+  if (location.search) history.replaceState(null, "", location.pathname);
   if (duel.coop) duel.endCoop();
   document.body.classList.remove("coop");
   closeVersus?.();
@@ -1341,10 +1350,10 @@ function leaveCoop() {
 /** The waiting room, in the place of the "Begin run" buttons. */
 function lobbyHtml() {
   const c = coop!, them = CHARACTERS.find((x) => x.id === c.friend?.charId);
-  const status = c.lost ? esc(c.lost) : !c.friend ? (c.role === "host" ? "Waiting for your friend to open the link…" : "Looking for your friend's game…")
+  const status = c.lost ? esc(c.lost) : c.trouble ? esc(c.trouble) : c.away ? "The connection dropped. Reconnecting…" : !c.friend ? (c.role === "host" ? "Waiting for your friend to open the link…" : "Connecting to your friend…")
     : `Your friend is here${them ? ` and ${c.friend.ready ? "ready as" : "looking at"} ${esc(them.name)}` : ""}.`;
   return `<div class="lobby"><span class="tag">Two against two · ${TEAM_LIFE} life together</span>
-    ${c.role === "host" && !c.friend ? `<p>Open this link in a second window of this browser:</p><div class="invite"><input readonly value="${esc(c.inviteUrl)}" aria-label="Invite link"><button class="btn" data-do="coopCopy">Copy</button></div>` : ""}
+    ${c.role === "host" && !c.friend && c.line !== "away" ? `<p>Send this link to your friend and keep this page open:</p><div class="invite"><input readonly value="${esc(c.inviteUrl)}" aria-label="Invite link"><button class="btn" data-do="coopCopy">Copy</button></div>` : ""}
     <p class="hint">${status} ${c.starting ? "The duel is starting…" : "Choose your character above. Your deck is built from five fresh packs."}</p>
     <div class="sel-buttons"><button class="btn big" data-do="coopLeave">Leave</button>
       <button class="btn primary big" data-do="coopReady" ${c.friend && !c.lost && !c.starting ? "" : "disabled"}>${c.me.ready ? "Not ready" : "Ready"}</button></div></div>`;
@@ -1755,6 +1764,6 @@ preloadImages();
 bootEngine();
 // an invitation comes first; an unfinished run picks up where it was left
 const invite = new URLSearchParams(location.search).get("with");
-if (invite && /^[A-Z0-9]{6}$/.test(invite)) { history.replaceState(null, "", location.pathname); showSelect(); openCoop("guest", invite); }
+if (invite && /^[A-Z0-9]{6}$/.test(invite)) { showSelect(); openCoop("guest", invite); } // the address keeps the code: reloading leads back to the table
 else if (run() && !run()!.result) showRun();
 else showSelect();
