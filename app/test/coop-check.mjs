@@ -195,7 +195,9 @@ try {
         return p.ev(STEP);
       });
       over = res.every((r) => r.state === "over");
-      const sig = res.map((r) => `${r.state}|${r.type}|${r.turn}|${r.step}|${r.did}`).join(" & ");
+      // the engine's last word to each page counts as a move too: over the slow line both wait through a long enemy turn
+      const heard = await each((p) => p.ev(`window.__trace?.filter((l) => / in (state|prompt) /.test(l)).at(-1) ?? ""`));
+      const sig = res.map((r, i) => `${r.state}|${r.type}|${r.turn}|${r.step}|${r.did}|${heard[i]}`).join(" & ");
       stuck = sig === last ? stuck + 1 : 0; last = sig;
       if (stuck === 150) { await whyStuck(host, guest); bad("nobody moves: " + sig); await each((p) => p.shot("stuck")); break; }
       await sleep(120);
