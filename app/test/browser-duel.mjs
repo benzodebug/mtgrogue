@@ -205,7 +205,7 @@ try {
   }
   // Begin run -> the run screen (the act's three fights, the first opponent) -> Fight
   await evalJs(`localStorage.removeItem("rw.run")`);
-  await evalJs(`document.querySelector('[data-do="begin"]').click()`);
+  await evalJs(`document.querySelector('[data-do="begin"]').click(); document.querySelector('[data-do="startPlane"]').click()`);
   // Begin opens the run screen: go on into its first fight
   await sleep(800);
   await evalJs("for (let i = 0; i < 12; i++) for (const a of [\"openPack\", \"skipPack\", \"ackPack\", \"ackDeck\"]) document.querySelector(`[data-run=\"${a}\"]`)?.click();"); // the starting packs, and the suggested deck

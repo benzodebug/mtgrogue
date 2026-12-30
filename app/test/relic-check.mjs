@@ -43,7 +43,7 @@ try {
   await until("!!window.__rw");
   await evalJs(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
   await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
-  await evalJs(`document.querySelector('[data-do="pick"][data-id="liliana"]').click(); document.querySelector('[data-do="begin"]').click()`);
+  await evalJs(`document.querySelector('[data-do="pick"][data-id="liliana"]').click(); document.querySelector('[data-do="begin"]').click(); document.querySelector('[data-do="startPlane"]').click()`);
   await until("!!window.__rw.run()");
   const packs = `(() => { for (let i = 0; i < 40 && window.__rw.run().queue.length; i++) for (const s of ['[data-run="openPack"]', '[data-run="ackPack"]', '[data-run="ackDeck"]']) document.querySelector(s)?.click(); })()`;
   await evalJs(packs); await load("(r) => {}"); await evalJs(packs);

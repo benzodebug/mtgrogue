@@ -67,7 +67,16 @@ try {
   await send("Emulation.clearDeviceMetricsOverride"); await sleep(250);
   for (const id of (process.env.RW_HEROES ?? "").split(",").filter(Boolean)) { await click('.slot[data-id="' + id + '"]'); await until('[...document.querySelectorAll("#select img")].every(i => i.complete)', 8000); await sleep(300); await shot("hero-" + id); }
   await click('.slot[data-id="' + (process.env.RW_HERO ?? "ajani") + '"]');
-  await click('[data-do="begin"]');
+  for (const [w, h] of [[1500, 950], [1366, 650], [390, 800]]) {
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    await click('[data-do="begin"]'); await until(`[...document.querySelectorAll(".first-plane img")].every((i) => i.complete && i.naturalWidth > 0)`, 10000);
+    const fp = await js(`(() => { const o = [...document.querySelectorAll(".first-plane .boss-opt")].map((e) => e.getBoundingClientRect()), b = document.querySelector('[data-do="backToSelect"]').getBoundingClientRect(); return { n: o.length, wide: document.querySelector("#select").scrollWidth - innerWidth, back: Math.round(b.bottom) }; })()`);
+    check(fp.n === 2 && fp.wide <= 0 && (w < 600 || fp.back <= h - 29), `${w}x${h}: the first plane is asked for after the character ${JSON.stringify(fp)}`);
+    if (process.env.RW_SHOT) { const { writeFileSync } = await import("node:fs"); writeFileSync(`test/out/first-plane-${w}.png`, Buffer.from((await send("Page.captureScreenshot", { format: "png" })).result.data, "base64")); }
+    await click('[data-do="backToSelect"]'); check(await js(`!!document.querySelector('[data-do="begin"]')`), "Back leads to the characters");
+  }
+  await send("Emulation.clearDeviceMetricsOverride");
+  await click('[data-do="begin"]'); await click('[data-do="startPlane"]');
   for (let i = 0; i < 5; i++) { await until(`!!document.querySelector('.booster[data-run="openPack"]')`, 8000); await click('.booster[data-run="openPack"]'); await sleep(200); await click('[data-run="skipPack"]'); await sleep(200); await click('[data-run="ackPack"]'); }
   check(await until(`!!document.querySelector('[data-run="ackDeck"]')`, 5000), "five packs opened");
   await click('[data-run="deck"]'); await sleep(1500);

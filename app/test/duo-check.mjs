@@ -45,7 +45,7 @@ try {
     const T = TESTS[who];
     await js(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
     await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
-    await js(`document.querySelector('[data-do="pick"][data-id="${T.as ?? who}"]').click(); document.querySelector('[data-do="begin"]').click()`);
+    await js(`document.querySelector('[data-do="pick"][data-id="${T.as ?? who}"]').click(); document.querySelector('[data-do="begin"]').click(); document.querySelector('[data-do="startPlane"]').click()`);
     await until("!!window.__rw.run()");
     await js(`(() => { const r = window.__rw.run(); r.queue = []; r.step = 0; r.planeId = "innistrad"; r.life = r.maxLife = 60; r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 60, cutCards: 3, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; r.collection = ${JSON.stringify(T.deck.slice(0, 2))}; r.deck = ${JSON.stringify(T.deck)}; localStorage.setItem("rw.run2", JSON.stringify(r)); window.__old = 1; location.reload(); })()`);
     await until(`!window.__old && !!document.querySelector('[data-run="fight"]')`, 20000);

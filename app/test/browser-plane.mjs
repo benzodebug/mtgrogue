@@ -77,12 +77,12 @@ try {
   }
   if (process.env.RW_CHAR) { await click(`[data-do="pick"][data-id="${process.env.RW_CHAR}"]`); await sleep(500); }
   const via = (process.env.RW_VIA ?? "").split(",").filter(Boolean);
-  if ((await evalJs(`document.querySelectorAll('[data-do="startPlane"]').length`)) !== 2) bad("no choice of the first plane");
-  await click(`[data-do="startPlane"][data-id="${via[0] ?? "innistrad"}"]`);
   await sleep(1200);
   await shot("select");
   console.log(`[${secs()}s] select:`, await text(".hero"));
   await click('[data-do="begin"]');
+  if ((await evalJs(`document.querySelectorAll('[data-do="startPlane"]').length`)) !== 2) bad("no choice of the first plane");
+  await click(`[data-do="startPlane"][data-id="${via[0] ?? "innistrad"}"]`);
   await sleep(1200);
   if (await evalJs(`document.body.dataset.screen`) !== "run") bad("Begin run didn't open the run screen");
   await shot("run-start");

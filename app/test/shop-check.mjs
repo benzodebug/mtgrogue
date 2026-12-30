@@ -49,7 +49,7 @@ try {
   await evalJs(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); window.__old = 1; location.reload()`);
   await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
   await click('[data-do="pick"][data-id="chandra"]');
-  await click('[data-do="begin"]');
+  await click('[data-do="begin"]'); await click('[data-do="startPlane"]');
   await until("!!window.__rw.run()");
 
   const toShop = (gold) => `(r) => { r.queue = []; r.fight = null; r.result = null; r.step = 3; r.life = 9; r.gold = ${gold}; r.trail = ["A", "B", "C", "D"]; r.node = { kind: "event", done: true, eventId: "old_church" }; }`;

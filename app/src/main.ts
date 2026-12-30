@@ -99,6 +99,8 @@ const ui = {
   character: null as Character | null,
   picked: "ajani",
   /** The plane the next run starts on (remembered). */
+  /** After "Begin run": the screen that asks for the first plane is open. */
+  choosingPlane: false,
   startPlane: planesOfAct(1).find((x) => x.id === localStorage.getItem("rw.startPlane"))?.id ?? planesOfAct(1)[0].id,
   duelsStarted: 0,
   payKey: "", // auto-pay: the cost being paid, and how often Forge has asked for it
@@ -114,8 +116,21 @@ const lifeAction = (input: any): { id: string; amount: number } | null => input.
 const manaIcons = (colors: string) => [...colors].map((c) => `<img class="ms" src="${import.meta.env.BASE_URL}mana/${c}.svg" alt="">`).join("");
 /** A text that takes the room of the longest one in its place, so the character panel has one size for everybody. */
 const sameRoom = (text: string, all: string[]) => `<span class="same"><span>${esc(text)}</span>${[...new Set(all)].map((t) => `<i data-t="${esc(t)}"></i>`).join("")}</span>`;
+/** After the character: where the run begins (user, 2026-12-30). A click on a plane starts it. */
+function planeChoice(ch: Character) {
+  const planes = planesOfAct(1).map((x) => {
+    const a = artCrop(x.art.name, x.art.set);
+    return `<button class="boss-opt" data-do="startPlane" data-id="${x.id}">${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b><p>${esc(x.description)}</p><small>${esc(x.modifier.text)}</small></button>`;
+  }).join("");
+  const art = artCrop(ch.portrait.name, ch.portrait.set);
+  return `<div class="first-plane"><div class="fp-who">${art ? `<img src="${esc(art)}" alt="">` : ""}<span>${esc(ch.name)}</span></div>
+    <h1>Where do you begin?</h1><p class="fp-text">Choose the first of your three planes. One of your packs comes from there.</p>
+    <div class="boss-opts plane-opts">${planes}</div>
+    <button class="btn big" data-do="backToSelect">Back</button></div>`;
+}
 function renderSelect() {
   const el = $("#select");
+  if (ui.choosingPlane && !coop) { el.innerHTML = planeChoice(CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0]); return; }
   const ch = CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0];
   const slots = CHARACTERS.map((c) => {
     const art = artCrop(c.portrait.name, c.portrait.set);
@@ -127,7 +142,7 @@ function renderSelect() {
   const art = artCrop(ch.portrait.name, ch.portrait.set);
   const relic = ch.starterRelic;
   const lifeNote = (r?: { startLife?: number } | null) => r?.startLife ? `20 + ${r.startLife} from the relic` : "starting life";
-  const packNote = (c: Character) => `Each run you open ${START.own} ${c.pack.name}s, ${START.early} from Magic's first sets and 1 ${planeById(ui.startPlane)!.rewards.packs.normal.name}, then build your deck from what you find.`;
+  const packNote = (c: Character) => `Each run you open ${START.own} ${c.pack.name}s, ${START.early} from Magic's first sets and 1 from your first plane, then build your deck from what you find.`;
   const signature = startingCards(ch).map(([name, n]) => {
     const url = imageByName(name);
     return `<div class="sig-card" data-name="${esc(name)}">${url ? `<img src="${esc(url)}" alt="${esc(name)}">` : `<span>${esc(name)}</span>`}<b>${n}×</b></div>`;
@@ -149,7 +164,6 @@ function renderSelect() {
         ${relic ? `<div class="relic-card"><div class="medal">${esc(relic.glyph)}${relicPic(relic.id)}</div><div><span class="tag">Starter relic</span><b>${esc(relic.name)}</b><p>${sameRoom(relic.text, CHARACTERS.map((c) => c.starterRelic?.text ?? ""))}</p></div></div>` : ""}
         <div class="signature"><span class="tag">Signature cards <small>(always yours)</small></span><div class="sig-cards" style="--n:${Math.max(...CHARACTERS.map((c) => startingCards(c).length))}">${signature}</div>
           <p class="hint">${sameRoom(packNote(ch), CHARACTERS.map(packNote))}</p></div>
-        ${coop ? "" : `<div class="start-planes"><span class="tag">First plane</span>${planesOfAct(1).map((x) => { const a = artCrop(x.art.name, x.art.set); return `<button class="start-plane ${x.id === ui.startPlane ? "on" : ""}" data-do="startPlane" data-id="${x.id}" aria-pressed="${x.id === ui.startPlane}" title="${esc(x.tagline)}">${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b></button>`; }).join("")}</div>`}
         ${coop ? lobbyHtml() : `<div class="sel-buttons">
           ${openRun ? `<button class="btn big" data-do="continueRun">Continue ${esc(CHARACTERS.find((c) => c.id === openRun.charId)?.name ?? "")}'s run</button>` : ""}
           <button class="btn primary big" data-do="begin" ${ch.playable ? "" : "disabled"}>${ready ? "Begin run" : "Begin run (loading the rules engine…)"}</button>
@@ -1439,13 +1453,20 @@ document.addEventListener("click", (ev) => {
     if (d === "new") return void newDuel();
     if (d === "menu") return void toMenu();
     if (d === "pick") { const ch = CHARACTERS.find((c) => c.id === doEl.dataset.id); if (ch?.playable && !coop?.me.ready) { ui.picked = ch.id; if (coop) coop.choose(ch.id); else renderSelect(); } return; }
-    if (d === "startPlane") { ui.startPlane = doEl.dataset.id!; localStorage.setItem("rw.startPlane", ui.startPlane); sfx("click"); return renderSelect(); }
+    if (d === "startPlane") {
+      const ch = CHARACTERS.find((c) => c.id === ui.picked);
+      if (!ch || !ui.choosingPlane || ev.detail > 1) return; // (the second click of a double click on "Begin run")
+      ui.startPlane = doEl.dataset.id!;
+      localStorage.setItem("rw.startPlane", ui.startPlane);
+      return beginRun(ch);
+    }
+    if (d === "backToSelect") { sfx("click"); return showSelect(); }
     if (d === "coopHost") return openCoop("host", Coop.newCode());
     if (d === "coopLeave") { leaveCoop(); return renderSelect(); }
     if (d === "coopReady") { sfx("click"); return coop?.ready(!coop.me.ready); }
     if (d === "coopCopy") { void navigator.clipboard?.writeText(coop!.inviteUrl).then(() => toast("Link copied.")); return; }
     if (d === "coopAgain") { duel.endCoop(); $("#modal").hidden = true; showSelect(); return coop?.again(); }
-    if (d === "begin") { const ch = CHARACTERS.find((c) => c.id === ui.picked); if (ch) void beginRun(ch); return; }
+    if (d === "begin") { const ch = CHARACTERS.find((c) => c.id === ui.picked); if (ch) askFirstPlane(ch); return; }
     if (d === "continueRun") return showRun();
     if (d === "toRun") return showRun();
     if (!p) return;
@@ -1669,6 +1690,7 @@ function bootEngine() {
 }
 
 function showSelect() {
+  ui.choosingPlane = false;
   playAmbient(null);
   ui.screen = "select";
   document.body.dataset.screen = "select";
@@ -1702,11 +1724,19 @@ function showDeck(ch: Character) {
   });
 }
 
-/** Begin: a new run with this character (replacing an unfinished one, after asking). */
-function beginRun(ch: Character) {
+/** "Begin run": an unfinished run is only given up after asking; then the first plane is chosen. */
+function askFirstPlane(ch: Character) {
   if (!ch.playable) return;
   const old = run();
   if (old && !old.result && !confirm(`Start a new run with ${ch.name}? Your unfinished run with ${CHARACTERS.find((c) => c.id === old.charId)?.name ?? "another character"} ends.`)) return;
+  sfx("click");
+  ui.choosingPlane = true;
+  renderSelect();
+  $("#select").scrollTop = 0;
+}
+/** A new run with this character on the chosen plane. */
+function beginRun(ch: Character) {
+  ui.choosingPlane = false;
   const r = newRun(ch, undefined, ui.startPlane);
   void preloadCards(planeImages(planeOf(r))).catch(() => {});
   ui.character = ch;

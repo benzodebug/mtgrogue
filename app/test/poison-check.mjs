@@ -49,7 +49,7 @@ try {
   await evalJs(`${process.env.RW_FRESH ? 'localStorage.removeItem("mtg.cardImages.v3");' : ""} localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
   await until("!window.__old && !!window.__rw");
   await until(`(() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
-  await click('[data-do="begin"]');
+  await click('[data-do="begin"]'); await click('[data-do="startPlane"]');
   await until("!!window.__rw.run()");
   const duel = async (deck) => {
     await load(`(r) => { r.queue = []; r.relics = []; r.result = null; r.life = 20; r.planeId = "phyrexia"; r.planeNo = 2; r.step = 0; r.trail = []; r.collection = ${JSON.stringify(deck)}; r.deck = r.collection; r.node = { kind: "fight", done: false, enemyId: "infectors" }; r.fight = { enemyId: "infectors", elite: false, lifeDelta: 0, cutCards: 0, reward: { gold: [1, 1] }, fromEvent: false }; }`);

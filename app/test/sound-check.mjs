@@ -64,7 +64,7 @@ try {
   await sleep(1000);
   check(await waitFor(`(() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 45), "the game is ready");
   await sleep(1000);
-  await press('[data-do="begin"]');
+  await press('[data-do="begin"]'); await press('[data-do="startPlane"]');
   await waitFor(`window.__snd.decoded.length >= ${wanted.length + 1}`, 10);
   const snd = await js(`({ decoded: window.__snd.decoded, bad: window.__snd.bad })`);
   const missing = wanted.filter((w) => !snd.decoded.includes(w));

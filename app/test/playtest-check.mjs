@@ -49,7 +49,7 @@ try {
   await evalJs(`localStorage.removeItem("rw.playtest"); localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
   await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
   await click('[data-do="pick"][data-id="liliana"]');
-  await click('[data-do="begin"]');
+  await click('[data-do="begin"]'); await click('[data-do="startPlane"]');
   await until("!!window.__rw.run()");
 
   const check = (ok, s) => { if (ok) console.log("ok  ", s); else bad(s); };

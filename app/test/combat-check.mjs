@@ -36,7 +36,7 @@ try {
   await size(1900, 946);
   await js(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.removeItem("rw.speed"); window.__old = 1; location.reload()`);
   await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
-  await js(`document.querySelector('[data-do="pick"][data-id="ajani"]').click(); document.querySelector('[data-do="begin"]').click()`);
+  await js(`document.querySelector('[data-do="pick"][data-id="ajani"]').click(); document.querySelector('[data-do="begin"]').click(); document.querySelector('[data-do="startPlane"]').click()`);
   await until("!!window.__rw.run()");
   const load = async (change) => { await js(`(() => { const r = window.__rw.run(); (${change})(r); localStorage.setItem("rw.run2", JSON.stringify(r)); window.__old = 1; location.reload(); })()`); await until(`!window.__old && !!window.__rw?.run() && document.body.dataset.screen === "run"`); };
 
