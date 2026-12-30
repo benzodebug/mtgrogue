@@ -5,7 +5,7 @@ import type { Plane, Enemy, PlaneRewards, Environment } from "./types.ts";
 import { IXALAN_RELICS as MORE_RELICS, IXALAN_ELITE_RELICS as MORE_ELITE, IXALAN_CURSED_RELICS, GOLDEN_CITY_RELICS } from "./ixalan-relics.ts";
 import { IXALAN_EVENTS } from "./ixalan-events.ts";
 import { RELICS, type Relic } from "../relics.ts";
-import { deck, COMMON, ELITE, BOSS, STEPS, ACT_EASE, CURATED, packs, always, whenever, cheaper, secondPhase, DIES, ENTERS, token } from "./plane-kit.ts";
+import { deck, COMMON, ELITE, BOSS, STEPS, ACT_EASE, CURATED, packs, always, whenever, cheaper, trigger, DIES, ENTERS, token } from "./plane-kit.ts";
 
 const P = "ixalan";
 const TREASURE = "c_a_treasure_sac";
@@ -58,10 +58,11 @@ const ENRAGED: Relic = {
   id: "storm_in_the_blood", name: "Storm in the Blood", rarity: "S", kind: "signature", glyph: "ϟ", text: "Pain only makes them angrier: whenever one of its creatures is dealt damage and survives, that creature gets a +1/+1 counter.",
   script: whenever("Mode$ DamageDoneOnce | ValidTarget$ Creature.YouCtrl", "DB$ PutCounter | Defined$ TriggeredTargetLKICopy | CounterType$ P1P1 | CounterNum$ 1", "Whenever a creature you control is dealt damage, put a +1/+1 counter on it."),
 };
+// A threat every turn, never a one-time surprise.
 const SUN_ANSWERS: Relic = {
-  id: "sun_answers", name: "The Sun Answers", rarity: "S", kind: "signature", glyph: "✹", text: "Second phase: the first time Gishath's side is at 10 life or less, it creates a 3/3 Dinosaur with trample and finds another Dinosaur in its library.",
-  script: secondPhase(`${token("g_3_3_dinosaur_trample")} | SubAbility$ DBFind`, "When you're at 10 life or less for the first time, create a 3/3 green Dinosaur with trample, then search your library for a Dinosaur card and put it into your hand.",
-    ["SVar:DBFind:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature.Dinosaur+YouOwn | ChangeNum$ 1 | Mandatory$ True"]),
+  id: "sun_answers", name: "The Sun Answers", rarity: "S", kind: "signature", glyph: "✹", text: "Nothing here waits its turn: its Dinosaurs have haste, and whenever one enters, the sun burns you for 1 damage.",
+  script: [...always("Creature.Dinosaur+YouCtrl", "AddKeyword$ Haste", "Dinosaurs you control have haste."),
+    ...trigger("TrigSun", `${ENTERS} | ValidCard$ Creature.Dinosaur+YouCtrl`, "DB$ DealDamage | Defined$ Opponent | NumDmg$ 1", "Whenever a Dinosaur enters under your control, this deals 1 damage to each opponent.")],
 };
 
 const REWARDS: PlaneRewards = {
@@ -154,7 +155,7 @@ const ELITES: Enemy[] = [
 const BOSSES: Enemy[] = [
   enemy({
     id: "gishath", name: "Gishath, Sun's Avatar", title: "Boss · the sun, on two legs", tier: "boss", archetype: "Dinosaur ramp",
-    blurb: "Lands and hatchlings first, then things you can feel coming through the ground. Win early or keep an answer for something huge. At 10 life the sun answers: a Dinosaur at once, and another on its way.",
+    blurb: "Lands and hatchlings first, then things you can feel coming through the ground. Win early or keep an answer for something huge. Every Dinosaur burns you as it arrives, and attacks at once.",
     portrait: { name: "Gishath, Sun's Avatar", set: "XLN" }, colors: "RGW", difficulty: 5, life: 24, reward: BOSS, signature: SUN_ANSWERS, environment: "orazca",
     deck: deck("The Sun's Avatar", [["Forest", 7], ["Mountain", 5], ["Plains", 4], ["Drover of the Mighty", 2], ["Ranging Raptors", 2], ["Thunderherd Migration", 2], ["Frenzied Raptor", 2], ["Raptor Companion", 1], ["Raging Swordtooth", 1],
       ["Grazing Whiptail", 1], ["Bellowing Aegisaur", 1], ["Territorial Hammerskull", 1], ["Regisaur Alpha", 1], ["Colossal Dreadmaw", 1], ["Burning Sun's Avatar", 1], ["Lightning Strike", 1], ["Gishath, Sun's Avatar", 1]]),

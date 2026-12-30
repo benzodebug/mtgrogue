@@ -23,6 +23,7 @@ for (const f of fs.readdirSync("src/planes")) {
   const src = fs.readFileSync("src/planes/" + f, "utf8"), plane = src.match(/^const P = "(\w+)"/m)?.[1];
   for (const m of src.matchAll(/id: "(\w+)", planeId: P, category/g)) { EVENTS.push(m[1]); PLANE_OF[m[1]] = plane; }
 }
+for (const m of fs.readFileSync("src/planes/cursed-events.ts", "utf8").matchAll(/event\("(\w+)", "(\w+)"/g)) { EVENTS.push(m[2]); PLANE_OF[m[2]] = m[1]; }
 
 const server = spawn(process.execPath, ["launcher/serve.mjs", String(PORT)], { stdio: "ignore", env: { ...process.env, RW_NO_OPEN: "1" } });
 const chrome = spawn(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-te")}`, "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
@@ -76,7 +77,7 @@ try {
     for (const [w, h] of [[1900, 946], [1500, 855], [1280, 720], [1366, 650]]) {
       await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(60);
       const { low } = await look(); if (low > h) bad(`${ev}: the choices end at ${low}px at ${w}x${h}`);
-      if (h === 720 && ev === "masquerade") await shot("event-masquerade-720");
+      if (h === 720 && ["masquerade", "last_camp"].includes(ev)) await shot(`event-${ev}-720`);
     }
     await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
     if (["sealed_crypt", "masquerade", "devils_dice", "floating_ruin", "brood_nest", "zulaport_race", "nursery_attic", "last_camp"].includes(ev)) await shot(`event-${ev}`);

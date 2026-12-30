@@ -3,7 +3,7 @@
 import type { Plane, Enemy, PlaneRewards, Environment } from "./types.ts";
 import { PHYREXIA_EVENTS } from "./phyrexia-events.ts";
 import { RELICS, type Relic } from "../relics.ts";
-import { deck, COMMON, ELITE, BOSS, STEPS, ACT_EASE, CURATED, packs, always, whenever, cheaper, secondPhase, DIES, token } from "./plane-kit.ts";
+import { deck, COMMON, ELITE, BOSS, STEPS, ACT_EASE, CURATED, packs, always, whenever, cheaper, DIES, token } from "./plane-kit.ts";
 
 const P = "phyrexia";
 const MYR = "c_1_1_a_myr";
@@ -53,10 +53,10 @@ const HUNGER: Relic = {
   id: "endless_hunger", name: "The Strong Eat First", rarity: "S", kind: "signature", glyph: "Ψ", text: "Nothing goes unused: whenever one of his creatures dies, another one gets two +1/+1 counters.",
   script: whenever(`${DIES} | ValidCard$ Creature.YouCtrl`, "DB$ PutCounter | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | CounterType$ P1P1 | CounterNum$ 2", "Whenever a creature you control dies, put two +1/+1 counters on target creature you control."),
 };
+// A threat every turn, never a one-time surprise.
 const PERFECTION: Relic = {
-  id: "perfection_arrives", name: "Perfection Arrives", rarity: "S", kind: "signature", glyph: "✹", text: "Second phase: the first time Elesh Norn is at 10 life or less, she creates a 3/3 Golem, and your creatures get -1/-1 until end of turn.",
-  script: secondPhase(`${token("c_3_3_a_golem")} | SubAbility$ DBWither`, "When you're at 10 life or less for the first time, create a 3/3 colorless Golem artifact creature token, and creatures your opponents control get -1/-1 until end of turn.",
-    ["SVar:DBWither:DB$ PumpAll | ValidCards$ Creature.OppCtrl | NumAtt$ -1 | NumDef$ -1 | IsCurse$ True"]),
+  id: "perfection_arrives", name: "Perfection Has No Room for You", rarity: "S", kind: "signature", glyph: "✹", text: "She corrects you a little every day: at the beginning of her upkeep, one of your creatures gets a -1/-1 counter.",
+  script: whenever("Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You", "DB$ PutCounter | ValidTgts$ Creature.OppCtrl | TgtPrompt$ Select target creature an opponent controls | CounterType$ M1M1 | CounterNum$ 1 | IsCurse$ True", "At the beginning of your upkeep, put a -1/-1 counter on target creature an opponent controls."),
 };
 
 const REWARDS: PlaneRewards = {
@@ -148,7 +148,7 @@ const ELITES: Enemy[] = [
 const BOSSES: Enemy[] = [
   enemy({
     id: "elesh_norn", name: "Elesh Norn, Grand Cenobite", title: "Boss · mother of machines", tier: "boss", archetype: "Golems and fliers",
-    blurb: "She means well, which is the worst part. If she herself arrives, everything small on your side dies, so be ahead by then. At 10 life perfection arrives early: a Golem for her, and a weaker army for you.",
+    blurb: "She means well, which is the worst part. If she herself arrives, everything small on your side dies, so be ahead by then. Until then she wears you down: every turn one of your creatures gets a -1/-1 counter.",
     portrait: { name: "Elesh Norn, Grand Cenobite", set: "NPH" }, colors: "W", difficulty: 5, life: 25, reward: BOSS, signature: PERFECTION, environment: "basilica",
     deck: deck("The Fair Basilica", [["Plains", 17], ["Porcelain Legionnaire", 2], ["Loxodon Convert", 2], ["Kemba's Skyguard", 2], ["Blade Splicer", 1], ["Master Splicer", 1], ["Sensor Splicer", 1], ["Suture Priest", 1], ["Blinding Souleater", 1],
       ["Cathedral Membrane", 1], ["Auriok Sunchaser", 1], ["Sunspear Shikari", 1], ["Victory's Herald", 1], ["Phyrexian Hulk", 1], ["Arrest", 1], ["Elesh Norn, Grand Cenobite", 1]]),

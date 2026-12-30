@@ -47,17 +47,13 @@ const WILD_LOCUS: Relic = {
   text: "The wilds feed his herd: whenever a land enters under his control, one of his creatures gets a +1/+1 counter.",
   script: landfall("DB$ PutCounter | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | CounterType$ P1P1 | CounterNum$ 1", "Whenever a land enters under your control, put a +1/+1 counter on target creature you control."),
 };
-// The boss's second phase: once, when it drops to 10 life or less. Spent is checked again when the trigger resolves, so
-// two hits at the same moment don't set it off twice.
+// A threat every turn, never a one-time surprise.
 const PRISON_BREAKS: Relic = {
-  id: "prison_breaks", name: "The Prison Breaks", rarity: "S", kind: "signature", glyph: "✹",
-  text: "Second phase: the first time Ulamog's side is at 10 life or less, it creates three 0/1 Eldrazi Spawn and finds an Eldrazi creature in its library.",
+  id: "prison_breaks", name: "The Prison Is Leaking", rarity: "S", kind: "signature", glyph: "✹",
+  text: "Something gets out every day: at the beginning of its upkeep, it creates a 0/1 Eldrazi Spawn that blocks, or pays for something bigger.",
   script: [
-    "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Command | LifeTotal$ You | LifeAmount$ LE10 | CheckSVar$ Spent | SVarCompare$ EQ0 | Execute$ TrigBreak | TriggerDescription$ When you're at 10 life or less for the first time, create three 0/1 Eldrazi Spawn, then search your library for an Eldrazi creature card and put it into your hand.",
-    "SVar:TrigBreak:DB$ StoreSVar | SVar$ Spent | Type$ Number | Expression$ 1 | SubAbility$ DBSpawn",
-    "SVar:DBSpawn:DB$ Token | TokenAmount$ 3 | TokenScript$ c_0_1_eldrazi_spawn_sac | TokenOwner$ You | SubAbility$ DBFind",
-    "SVar:DBFind:DB$ ChangeZone | Origin$ Library | Destination$ Hand | ChangeType$ Creature.Eldrazi+YouOwn+cmcGE6 | ChangeNum$ 1 | Mandatory$ True",
-    "SVar:Spent:Number$0",
+    "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ TrigBreak | TriggerDescription$ At the beginning of your upkeep, create a 0/1 colorless Eldrazi Spawn creature token with \"Sacrifice this creature: Add {C}.\"",
+    "SVar:TrigBreak:DB$ Token | TokenAmount$ 1 | TokenScript$ c_0_1_eldrazi_spawn_sac | TokenOwner$ You",
   ],
 };
 
@@ -197,7 +193,7 @@ const ELITES: Enemy[] = [
 const BOSSES: Enemy[] = [
   enemy({
     id: "ulamog", name: "Ulamog's Brood", title: "Boss · the titan under the world", tier: "boss", archetype: "Eldrazi ramp",
-    blurb: "Drones and Spawn feed something enormous. Kill the Spawn before they pay for it. At 10 life the prison breaks: more Spawn, and a bigger Eldrazi on its way.",
+    blurb: "Drones and Spawn feed something enormous. Kill the Spawn before they pay for it. The prison leaks another one every turn, so the longer you wait, the bigger the answer.",
     portrait: { name: "Ulamog, the Infinite Gyre", set: "ROE" }, colors: "RG", difficulty: 5, life: 24, reward: BOSS, signature: PRISON_BREAKS, environment: "temple",
     deck: deck("Ulamog's Brood", [["Forest", 11], ["Mountain", 5], ["Eldrazi Temple", 1], ["Nest Invader", 2], ["Overgrown Battlement", 3], ["Ondu Giant", 1], ["Growth Spasm", 2],
       ["Kozilek's Predator", 1], ["Emrakul's Hatcher", 2], ["Rapacious One", 1], ["Awakening Zone", 1], ["Flame Slash", 1],

@@ -4,7 +4,7 @@ import type { GameEvent, EventCtx } from "./types.ts";
 
 interface Offer { relic: string; name: string; label: string; says: string }
 const take = (o: Offer, i: number) => ({
-  id: "take" + (i + 1), label: o.label, detail: `Gain the ${o.name.replace(/^The /, "")}.`,
+  id: "take" + (i + 1), label: o.label, detail: `You take it with you: ${o.name}.`,
   showIf: (c: EventCtx) => !c.relics.includes(o.relic), run: (c: EventCtx) => { c.gainRelic(o.relic); return o.says; },
 });
 const event = (planeId: string, id: string, title: string, art: GameEvent["art"], text: string, offers: Offer[], leave: { label: string; says: string }): GameEvent => ({

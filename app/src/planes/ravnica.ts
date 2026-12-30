@@ -123,16 +123,13 @@ const CARNIVAL: Relic = {
     "SVar:TrigShow:DB$ LoseLife | Defined$ TriggeredCardController | LifeAmount$ 1",
   ],
 };
-// The boss's second phase: once, when it drops to 10 life or less (built like Zendikar's PRISON_BREAKS).
+// A threat every turn, never a one-time surprise.
 const FIREMIND_OPENS: Relic = {
-  id: "firemind_opens", name: "The Firemind Opens", rarity: "S", kind: "signature", glyph: "✹",
-  text: "Second phase: the first time Niv-Mizzet is at 10 life or less, he draws two cards and deals 1 damage to each creature you control.",
+  id: "firemind_opens", name: "The Firemind Never Rests", rarity: "S", kind: "signature", glyph: "✹",
+  text: "Every thought burns: the first time he draws a card each turn, he deals 1 damage to you or one of your creatures.",
   script: [
-    "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Command | LifeTotal$ You | LifeAmount$ LE10 | CheckSVar$ Spent | SVarCompare$ EQ0 | Execute$ TrigOpen | TriggerDescription$ When you're at 10 life or less for the first time, draw two cards and deal 1 damage to each creature your opponents control.",
-    "SVar:TrigOpen:DB$ StoreSVar | SVar$ Spent | Type$ Number | Expression$ 1 | SubAbility$ DBDraw",
-    "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 2 | SubAbility$ DBScorch",
-    "SVar:DBScorch:DB$ DamageAll | ValidCards$ Creature.OppCtrl | NumDmg$ 1 | ValidDescription$ each creature your opponents control.",
-    "SVar:Spent:Number$0",
+    "T:Mode$ Drawn | ValidCard$ Card.YouCtrl | ActivationLimit$ 1 | TriggerZones$ Command | Execute$ TrigThink | TriggerDescription$ Whenever you draw your first card each turn, this deals 1 damage to target opponent or creature an opponent controls.",
+    "SVar:TrigThink:DB$ DealDamage | ValidTgts$ Opponent,Creature.OppCtrl | TgtPrompt$ Select target opponent or creature an opponent controls | NumDmg$ 1",
   ],
 };
 
@@ -270,7 +267,7 @@ const ELITES: Enemy[] = [
 const BOSSES: Enemy[] = [
   enemy({
     id: "niv_mizzet", name: "Niv-Mizzet, the Firemind", title: "Boss · the cleverest dragon alive", tier: "boss", archetype: "Izzet spells",
-    blurb: "Small creatures that sting, spells that burn, and a dragon who turns every card he draws into fire. Keep an answer for him. At 10 life his mind opens: two more cards, and a wave of heat over your side.",
+    blurb: "Small creatures that sting, spells that burn, and a dragon who turns every card he draws into fire. Keep an answer for him. And every turn, his first card stings you or one of your creatures for 1: small creatures don't last here.",
     portrait: { name: "Niv-Mizzet, the Firemind", set: "GPT" }, colors: "UR", difficulty: 5, life: 24, reward: BOSS, signature: FIREMIND_OPENS, environment: "nivix",
     deck: deck("The Firemind", [["Island", 8], ["Mountain", 8], ["Wee Dragonauts", 3], ["Gelectrode", 2], ["Petrahydrox", 2], ["Steamcore Weird", 2], ["Izzet Guildmage", 1], ["Izzet Chronarch", 1],
       ["Tibor and Lumia", 1], ["Ogre Savant", 1], ["Snapping Drake", 1], ["Electrolyze", 1], ["Char", 1], ["Cackling Flames", 1], ["Compulsive Research", 1], ["Niv-Mizzet, the Firemind", 1]]),

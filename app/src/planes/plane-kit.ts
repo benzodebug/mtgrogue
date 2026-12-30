@@ -38,11 +38,6 @@ export const whenever = (when: string, effect: string, says: string, more: strin
 /** A second triggered ability on the same relic, under its own name. */
 export const trigger = (id: string, when: string, effect: string, says: string) => [`T:${when} | TriggerZones$ Command | Execute$ ${id} | TriggerDescription$ ${says}`, `SVar:${id}:${effect}`];
 export const cheaper = (what: string, by: number, says: string, only = "") => [`S:Mode$ ReduceCost | ValidCard$ ${what} | Type$ Spell | Activator$ You | Amount$ ${by}${only ? ` | ${only}` : ""} | EffectZone$ Command | Description$ ${says}`];
-/** A boss's second phase: once, the first time it's at 10 life or less. Spent is set first, so two hits at once don't set it off twice. */
-export const secondPhase = (effect: string, says: string, more: string[] = []) => [
-  `T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Command | LifeTotal$ You | LifeAmount$ LE10 | CheckSVar$ Spent | SVarCompare$ EQ0 | Execute$ TrigPhase | TriggerDescription$ ${says}`,
-  "SVar:TrigPhase:DB$ StoreSVar | SVar$ Spent | Type$ Number | Expression$ 1 | SubAbility$ DBPhase",
-  `SVar:DBPhase:${effect}`, ...more, "SVar:Spent:Number$0"];
 export const DIES = "Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard";
 export const ENTERS = "Mode$ ChangesZone | Origin$ Any | Destination$ Battlefield";
 export const UPKEEP = "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You";

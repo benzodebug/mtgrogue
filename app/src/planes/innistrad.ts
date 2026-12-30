@@ -47,16 +47,14 @@ const MIKAEUS_BLESSING: Relic = {
     "SVar:TrigRise:DB$ Token | TokenAmount$ 1 | TokenScript$ b_2_2_zombie | TokenOwner$ You | TokenTapped$ True",
   ],
 };
-// The boss's second phase: once, when it drops to 10 life or less (then the ability leaves the table).
+// Bosses: a threat every turn of the duel, never a one-time surprise (user, 2026-12-30).
 const DEMONLORD_PACT: Relic = {
   id: "demonlord_pact", name: "Pact of the Demonlord", rarity: "S", kind: "signature", glyph: "⛧",
-  text: "Second phase: the first time Griselbrand's master is at 10 life or less, they draw a card and a creature card returns from their graveyard to the battlefield.",
+  text: "Cards for blood, and some of it is yours: at the beginning of his upkeep, he draws a card and each player loses 1 life.",
   script: [
-    "T:Mode$ LifeLost | ValidPlayer$ You | TriggerZones$ Command | LifeTotal$ You | LifeAmount$ LE10 | CheckSVar$ Spent | SVarCompare$ EQ0 | Execute$ TrigPact | TriggerDescription$ When you're at 10 life or less for the first time, draw a card and return a creature card from your graveyard to the battlefield.",
-    "SVar:TrigPact:DB$ StoreSVar | SVar$ Spent | Type$ Number | Expression$ 1 | SubAbility$ DBDraw",
-    "SVar:DBDraw:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBReturn",
-    "SVar:DBReturn:DB$ ChangeZone | Origin$ Graveyard | Destination$ Battlefield | ChangeType$ Creature.YouOwn | ChangeNum$ 1 | Hidden$ True | Mandatory$ True",
-    "SVar:Spent:Number$0",
+    "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ TrigPact | TriggerDescription$ At the beginning of your upkeep, draw a card and each player loses 1 life.",
+    "SVar:TrigPact:DB$ Draw | Defined$ You | NumCards$ 1 | SubAbility$ DBToll",
+    "SVar:DBToll:DB$ LoseLife | Defined$ Player | LifeAmount$ 1",
   ],
 };
 
@@ -197,7 +195,7 @@ const ELITES: Enemy[] = [
 const BOSSES: Enemy[] = [
   enemy({
     id: "griselbrand", name: "Griselbrand", title: "Boss · the demon lord unbound", tier: "boss", archetype: "Demons and reanimation",
-    blurb: "A few servants, then demons, and Unburial Rites to bring them back. At 10 life his pact begins its second phase: a card, and a creature back from the grave.",
+    blurb: "A few servants, then demons, and Unburial Rites to bring them back. Every turn his pact gives him a card and takes 1 life from both of you, so don't let the duel drag on.",
     portrait: { name: "Griselbrand", set: "AVR" }, colors: "B", difficulty: 5, life: 14, reward: BOSS, signature: DEMONLORD_PACT, environment: "cathedral",
     deck: deck("Griselbrand's Pact", [["Swamp", 16], ["Walking Corpse", 2], ["Typhoid Rats", 1], ["Butcher Ghoul", 1], ["Village Cannibals", 2], ["Brain Weevil", 1], ["Rotting Fensnake", 1],
       ["Demonic Taskmaster", 1], ["Searchlight Geist", 1], ["Griselbrand", 1], ["Dead Weight", 1], ["Tragic Slip", 1], ["Unburial Rites", 1]]),

@@ -807,6 +807,10 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
 .eventing .event:has(.choice:nth-child(4)) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); }
 .eventing .event:has(.choice:nth-child(4)) .choices { grid-template-columns: 1fr 1fr; }
 .eventing .event:has(.choice:nth-child(4)) .ev-info h2 { font-size: clamp(26px, 2.6vw, 48px); }
+/* three relics to choose from: the rules need the room, and the relic's own box already names it */
+.eventing .event:has(.choice:nth-child(3) .ch-relic) { grid-template-columns: minmax(0, .5fr) minmax(0, 1.6fr); }
+.eventing .event:has(.choice:nth-child(3) .ch-relic) .choice:has(.ch-relic) > span:not(.ch-relic) { display: none; }
+.eventing .event:has(.choice:nth-child(3) .ch-relic) .ch-relic { margin-top: 3px; }
 @media (max-height: 800px) {
   .runscreen.eventing { gap: 8px; padding-top: 8px; padding-bottom: 10px; }
   .eventing .run-head { padding-top: 5px; padding-bottom: 5px; }

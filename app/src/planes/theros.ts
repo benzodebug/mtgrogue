@@ -5,7 +5,7 @@ import type { Plane, Enemy, PlaneRewards, Environment } from "./types.ts";
 import { THEROS_RELICS, THEROS_ELITE_RELICS, THEROS_CURSED_RELICS, REVEL_RELICS } from "./theros-relics.ts";
 import { THEROS_EVENTS } from "./theros-events.ts";
 import { RELICS, type Relic } from "../relics.ts";
-import { deck, COMMON, ELITE, BOSS, STEPS, ACT_EASE, CURATED, packs, whenever, secondPhase, DIES, token } from "./plane-kit.ts";
+import { deck, COMMON, ELITE, BOSS, STEPS, ACT_EASE, CURATED, packs, whenever, DIES, token } from "./plane-kit.ts";
 
 const P = "theros";
 
@@ -31,9 +31,10 @@ const TWO_HEADS: Relic = {
   id: "two_more_heads", name: "Two More Heads", rarity: "S", kind: "signature", glyph: "ψ", text: "Cut one off and see what happens: the first time each turn its side loses life, one of its creatures gets a +1/+1 counter.",
   script: whenever("Mode$ LifeLost | ValidPlayer$ You | ActivationLimit$ 1", "DB$ PutCounter | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | CounterType$ P1P1 | CounterNum$ 1", "Whenever you lose life for the first time each turn, put a +1/+1 counter on target creature you control."),
 };
+// A threat every turn, never a one-time surprise.
 const LAST_REVEL: Relic = {
-  id: "last_revel", name: "The Revel Turns Wild", rarity: "S", kind: "signature", glyph: "✹", text: "Second phase: the first time Xenagos is at 10 life or less, a 2/2 Satyr with haste joins the party.",
-  script: secondPhase(token("rg_2_2_satyr_haste"), "When you're at 10 life or less for the first time, create a 2/2 red and green Satyr creature token with haste."),
+  id: "last_revel", name: "The Revel Never Ends", rarity: "S", kind: "signature", glyph: "✹", text: "Somebody always wants to dance: at the beginning of combat on his turn, one of his creatures gets +2/+0, haste and trample until end of turn.",
+  script: whenever("Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You", "DB$ Pump | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | NumAtt$ +2 | KW$ Haste & Trample", "At the beginning of combat on your turn, target creature you control gets +2/+0 and gains haste and trample until end of turn."),
 };
 
 const REWARDS: PlaneRewards = {
@@ -125,7 +126,7 @@ const ELITES: Enemy[] = [
 const BOSSES: Enemy[] = [
   enemy({
     id: "xenagos", name: "Xenagos, God of Revels", title: "Boss · the satyr who crashed the pantheon", tier: "boss", archetype: "Satyrs and haste",
-    blurb: "He wasn't invited among the gods and came anyway. His guests hit hard the moment they arrive. At 10 life the party gets out of hand: another Satyr, straight at you.",
+    blurb: "He wasn't invited among the gods and came anyway. His guests hit hard the moment they arrive. Every turn he drives one of them wild: +2/+0, haste and trample. Keep a blocker back.",
     portrait: { name: "Xenagos, God of Revels", set: "BNG" }, colors: "RG", difficulty: 5, life: 12, reward: BOSS, signature: LAST_REVEL, environment: "nyx",
     deck: deck("The Endless Revel", [["Forest", 9], ["Mountain", 9], ["Satyr Rambler", 2], ["Nessian Courser", 1], ["Borderland Minotaur", 1], ["Voyaging Satyr", 2], ["Satyr Wayfinder", 1], ["Nyxborn Rollicker", 1],
       ["Impetuous Sunchaser", 1], ["Pheres-Band Centaurs", 1], ["Pheres-Band Raiders", 1], ["Lightning Strike", 1], ["Xenagos, God of Revels", 1]]),
