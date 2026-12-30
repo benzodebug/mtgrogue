@@ -319,8 +319,9 @@ export class Coop {
       const extra = (rs: Relic[]) => rs.reduce((n, r) => n + (r.startLife ?? 0), 0);
       const ours = Math.max(1, mine.life + extra(relics[0]) + extra(relics[1])), foesLife = foes.reduce((n, e, i) => n + enemyLife(e, plans[i].lifeDelta), 0);
       // every seat card sets the team's whole life, so it doesn't matter whose comes first
-      const player = (rs: Relic[]): Loadout => ({ baseLife: ours - extra(rs), relics: rs, openingCards: PLAYER.openingCards });
-      const enemy = (e: Enemy, first: boolean): Loadout => ({ baseLife: foesLife, relics: [...(first ? [plane.modifier] : []), ...(e.signature ? [e.signature] : []), ...(e.curses ?? [])], press: neverBlocks(e.deck), ...headStart(e) });
+      const everyone = plane.modifier.everySeat ? [plane.modifier] : [];
+      const player = (rs: Relic[]): Loadout => ({ baseLife: ours - extra(rs), relics: [...rs, ...everyone], openingCards: PLAYER.openingCards });
+      const enemy = (e: Enemy, first: boolean): Loadout => ({ baseLife: foesLife, relics: [...(first ? [plane.modifier] : everyone), ...(e.signature ? [e.signature] : []), ...(e.curses ?? [])], press: neverBlocks(e.deck), ...headStart(e) });
       const loadouts = [player(relics[0]), player(relics[1]), enemy(foes[0], true), enemy(foes[1], false)];
       const decks = [...runs.map((r, i) => toDecklist(`${heroes[i].name}'s deck`, deckOf(r))), ...foes.map((e, i) => easedDeck(e, plans[i].cutCards))];
       const twins = heroes[0] === heroes[1];

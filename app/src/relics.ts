@@ -42,6 +42,8 @@ export interface Relic {
   curse?: boolean;
   /** What kind of thing it is on the table: a relic (default), a plane's modifier, or an enemy's signature ability. */
   kind?: "relic" | "plane" | "signature";
+  /** A plane's modifier that counts for each player on their own ("the first time each turn"): every seat gets it. */
+  everySeat?: boolean;
   /** A word for the relic's icon on the table. */
   glyph: string;
 }
@@ -217,8 +219,12 @@ export const RELICS: Record<string, Relic> = {
     id: "watchtower_bell",
     name: "Watchtower Bell",
     rarity: "C",
-    text: "Creatures you control get +0/+1 while blocking.",
-    script: ["S:Mode$ Continuous | Affected$ Creature.blocking+YouCtrl | AddToughness$ 1 | EffectZone$ Command | Description$ Creatures you control get +0/+1 while blocking."],
+    // (until end of turn: a bonus that ends with combat lets the creature die of its damage right after)
+    text: "Whenever a creature you control blocks, it gets +1/+1 until end of turn.",
+    script: [
+      "T:Mode$ Blocks | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Static$ True | Execute$ TrigToll | TriggerDescription$ Whenever a creature you control blocks, it gets +1/+1 until end of turn.",
+      "SVar:TrigToll:DB$ Pump | Defined$ TriggeredBlockerLKICopy | NumAtt$ +1 | NumDef$ +1",
+    ],
     glyph: "♜",
   },
   empty_hand_idol: {
@@ -293,15 +299,23 @@ const TOKENS: Record<string, string[]> = {
 };
 const LAND_IN_PLAY = "DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic+YouOwn | ChangeNum$ 1";
 /**
- * The AI holds back too much on its own, so rules on its seat make it press: a creature that can't block always attacks, and so does
- * one that would at least trade with anything that could block it, as long as the AI isn't nearly dead itself.
+ * The AI holds back too much on its own, so rules on its seat make it press, but only when there's something to gain (user,
+ * 2026-12-30: "it should at least aim to trade"): a creature attacks if it would at least trade with anything untapped that could
+ * block it, as long as the AI isn't nearly dead itself. A creature that can't block attacks then too, however low the AI is, and
+ * also when nothing can kill it or, flying, nothing can reach it. Everything else is the AI's own decision.
+ * (Count$ needs exactly this form: until 2026-12-30 it was one Forge doesn't know, and every creature had to attack every turn.)
  */
 function pressScript(neverBlock: string[]) {
   const must = (who: string, when = "") => `S:Mode$ MustAttack | ValidCreature$ ${who}${when} | EffectZone$ Command | Description$ The rival presses the attack.`;
+  const wall = "Creature.OppCtrl+untapped";
   return [
-    ...neverBlock.map((n) => must(`Creature.YouCtrl+named${n.replace(/,/g, ";")}`)),
+    ...neverBlock.map((n) => `Creature.YouCtrl+named${n.replace(/,/g, ";")}`).flatMap((who) => [
+      must(who + "+powerGEPressX"), must(who + "+toughnessGTPressY"),
+      must(who + "+withFlying", ` | IsPresent$ ${wall}+withFlying,${wall}+withReach | PresentCompare$ EQ0`),
+    ]),
     must("Creature.YouCtrl+powerGEPressX", " | CheckSVar$ PressLife | SVarCompare$ GE6"),
-    "SVar:PressX:Count$GreatestToughness_Creature.OppCtrl+untapped",
+    `SVar:PressX:Count$Valid ${wall}$GreatestCardToughness`,
+    `SVar:PressY:Count$Valid ${wall}$GreatestCardPower`,
     "SVar:PressLife:Count$YourLifeTotal",
   ];
 }

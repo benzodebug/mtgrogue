@@ -437,7 +437,7 @@ export function chooseRoute(r: Run, elite: boolean) {
 export function duelSetup(r: Run, ch: Character) {
   const f = r.fight!, e = enemyById(f.enemyId)!, p = planeOf(r);
   const mine = [...r.relics, ...r.curses].map(relicById).filter((x): x is NonNullable<typeof x> => !!x);
-  const me: Loadout = { baseLife: r.life, relics: mine, openingCards: PLAYER.openingCards };
+  const me: Loadout = { baseLife: r.life, relics: [...mine, ...(p.modifier.everySeat ? [p.modifier] : [])], openingCards: PLAYER.openingCards };
   const ai: Loadout = { baseLife: enemyLife(e, f.lifeDelta), relics: [p.modifier, ...(e.signature ? [e.signature] : []), ...(e.curses ?? [])], press: neverBlocks(e.deck), ...headStart(e) };
   return { me, ai, myDeck: toDecklist(`${ch.name}'s deck`, deckOf(r)), theirDeck: easedDeck(e, f.cutCards), enemy: e };
 }

@@ -76,6 +76,8 @@ const ui = {
   blocks: new Map<string, string>(), // blockerId -> attackerId
   pendingBlocker: null as string | null,
   targets: [] as TargetRef[],
+  /** What a spell on the stack will do to its targets, once confirmed (shown on them until it has resolved). */
+  aimed: new Map<string, Ask>(),
   putBack: new Set<string>(),
   /** Cards clicked on the table or in the hand for a choice of several (pickPlace). */
   picks: new Set<string>(),
@@ -699,13 +701,14 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
   const seat = duel.seatOf(p.id), mate = side === "me" && !p.isHuman;
   const ch = side === "me" && !mate ? ui.character : null;
   const art = seat ? artCrop(seat.art.name, seat.art.set) : ch ? artCrop(ch.portrait.name, ch.portrait.set) : side === "them" && ui.opponent ? artCrop(ui.opponent.portrait.name, ui.opponent.portrait.set) : null;
-  const relicCards = duel.relicCards(p.id);
+  // (a plane's modifier may sit on every seat: it shows once, on the first enemy)
+  const relicCards = duel.relicCards(p.id).filter((c) => relicByName(c.identity.name)?.kind !== "plane" || p.id === duel.view!.players.find((x) => !duel.isFriend(x.id) && duel.relicCards(x.id).some((y) => y.identity.name === c.identity.name))?.id);
   const relics = relicCards.map((c) => {
     const r = relicByName(c.identity.name);
     const gold = r?.pays ? Object.entries(c.counters ?? {}).find(([k]) => /gold/i.test(k))?.[1] : 0;
     return `<div class="relic ${r?.curse ? "curse" : ""} ${r?.kind ?? ""} ${r ? relicTone(r) : ""}" data-card="${esc(c.id)}" title="${esc(c.identity.name)}: ${esc(r?.text ?? c.text)}">${esc(r?.glyph ?? "✦")}${relicPic(r?.id)}${gold ? `<b class="purse">${gold}</b>` : ""}</div>`;
   }).join("");
-  return `<div class="plate ${side}${active} ${mate ? "mate" : ""} ${tgt}" data-player="${esc(p.id)}">
+  return `<div class="plate ${side}${active} ${mate ? "mate" : ""} ${tgt}" data-player="${esc(p.id)}"${aimOf(p.id)}>
     <div class="avatar">${art ? `<img src="${esc(art)}" alt="">` : `<span>☀</span>`}</div>
     <div class="life ${life <= 5 ? "hurt" : ""}">${lifeHeld.get(p.id) ?? life}</div>
     ${poison ? `<div class="poison ${poison >= deadly - 3 ? "near" : ""}" title="Poison counters: ${duel.coop ? "fifteen on a team" : "ten of them"} and the duel is lost">☠ ${poison}/${deadly}</div>` : ""}
@@ -842,7 +845,7 @@ function permHtml(c: Visible) {
   const attached = c.attachmentIds.map((id) => duel.card(id)).filter((x): x is Visible => !!x);
   const peek = attached.length ? Math.min(0.24, 0.34 / attached.length) : 0; // how far each sticks out, in card widths
   const under = attached.map((a, i) =>
-    `<div class="att-card ${interactionClass(a)} ${targetedByAi(a.id)}" data-card="${esc(a.id)}" style="--i:${i + 1}">${cardHtml(a)}</div>`).join("");
+    `<div class="att-card ${interactionClass(a)} ${targetedByAi(a.id)}" data-card="${esc(a.id)}"${aimOf(a.id)} style="--i:${i + 1}">${cardHtml(a)}</div>`).join("");
   // two against two: whom it attacks, as a small portrait
   const at = !duel.coop ? null : c.isAttacking ? c.attackTargetId : inputType() === "chooseAttackers" && ui.attackers.has(c.id) ? ui.attackAt.get(c.id) : null;
   const goal = at ? duel.seatOf(at) : null;
@@ -861,7 +864,7 @@ function permHtml(c: Visible) {
     if (kws.length || state.length) badges.push(`<span class="badge kw">${kws.map((k) => `<i title="${esc(k.full)}">${k.glyph}</i>`).join("")}${state.join("")}</span>`);
   }
   const col = (c.color || "").replace(/[^WUBRG]/g, "");
-  return `<div class="${classes.join(" ")}" data-card="${esc(c.id)}" data-c="${col.length > 1 ? "M" : col || "C"}" style="${pair ? `--pair:${pairColor(pair.n)};` : ""}${peek ? `top:calc(var(--bf-w) * .085);--peek:${peek.toFixed(3)};--att:${attached.length}` : ""}">${cardHtml(c)}${under}${badges.join("")}</div>`;
+  return `<div class="${classes.join(" ")}" data-card="${esc(c.id)}"${aimOf(c.id)} data-c="${col.length > 1 ? "M" : col || "C"}" style="${pair ? `--pair:${pairColor(pair.n)};` : ""}${peek ? `top:calc(var(--bf-w) * .085);--peek:${peek.toFixed(3)};--att:${attached.length}` : ""}">${cardHtml(c)}${under}${badges.join("")}</div>`;
 }
 
 /** The AI's spell/ability targets this: red when it's yours (or you), blue when it's the AI's own. */
@@ -882,6 +885,48 @@ function pickPlace(p: Prompt | null): "hand" | "battlefield" | "both" | null {
   const inHand = p.input.cards.filter((c) => hand.has(c.id)).length, onField = p.input.cards.filter((c) => field.has(c.id)).length;
   if (inHand + onField < p.input.cards.length) return null;
   return !onField ? "hand" : !inHand ? "battlefield" : "both";
+}
+/**
+ * What the choice in front of you does to the card you click (user, 2026-12-30: "make it clear what you are targeting"): the word
+ * on the button and on the card, a sentence, and whether it's bad for the card, a price you pay, or good for it.
+ */
+interface Ask { word: string; tone: "bad" | "pay" | "good"; line: string }
+const ASKS: Record<string, [string, Ask["tone"], string]> = {
+  destroy: ["Destroy", "bad", "what to destroy"], damage: ["Damage", "bad", "what takes the damage"], exile: ["Exile", "bad", "what to exile"], bounce: ["Return", "bad", "what goes back"],
+  sacrifice: ["Sacrifice", "pay", "what you give up"], discard: ["Discard", "pay", "what to discard"], debuff: ["Weaken", "bad", "what gets weaker"], tap: ["Tap", "bad", "what to tap"], untap: ["Untap", "good", "what to untap"],
+  counter: ["Counter", "bad", "which spell to counter"], buff: ["Boost", "good", "what gets the bonus"], attach: ["Attach to", "good", "what it goes on"], heal: ["Heal", "good", "who gains the life"], copy: ["Copy", "good", "what to copy"],
+  fight: ["Fight", "bad", "who fights"], gainControl: ["Take", "bad", "what to take control of"], mill: ["Mill", "bad", "whose library"], loseLife: ["Drain", "bad", "who loses the life"], draw: ["Draw", "good", "who draws"], reveal: ["Reveal", "good", "who reveals"],
+};
+function askOf(p: Prompt): Ask {
+  const i = p.input;
+  if (i.type === "chooseBoardTargets") {
+    const known = ASKS[String(i.intent)];
+    return known ? { word: known[0], tone: known[1], line: `Choose ${known[2]}` } : { word: "Target", tone: i.hostile ? "bad" : "good", line: "Choose a target" };
+  }
+  // cards on the table or in the hand: Forge only sometimes says what for, the card that asks does
+  const said = i.type === "chooseCards" ? `${i.presentation.title} ${i.presentation.description ?? ""}` : "", top = duel.view?.stack[duel.view.stack.length - 1];
+  const text = `${p.sourceAbilityText ?? ""} ${top && (!p.sourceCard || top.identity.name === p.sourceCard.identity.name) ? top.text ?? "" : ""}`;
+  const k = /discard/i.test(said) ? "discard" : /sacrific/i.test(said) ? "sacrifice" : /discard/i.test(text) && pickPlace(p) === "hand" ? "discard" : /sacrific/i.test(text) ? "sacrifice" : /return/i.test(text) ? "bounce" : /\buntap/i.test(text) ? "untap" : "";
+  return k ? { word: ASKS[k][0], tone: ASKS[k][1], line: `Choose ${ASKS[k][2]}` } : { word: "Choose", tone: "good", line: "" };
+}
+/** The word a card, player or spell wears while it is chosen, or while a spell is on its way to it. */
+function aimOf(id: string): string {
+  const p = P(), a = p && (ui.targets.some((t) => t.id === id) || (p.input.type === "chooseCards" && ui.picks.has(id))) ? askOf(p) : duel.view?.stack.some((s) => s.targets.some((t) => t.id === id)) ? ui.aimed.get(id) : null;
+  return a ? ` data-aim="${esc(a.word)}" data-tone="${a.tone}"` : "";
+}
+/** Two choices for one spell (a target, and a creature to sacrifice): which of them this is. */
+function stepOf(p: Prompt): string {
+  const name = p.sourceCard?.identity.name ?? "", i = p.input;
+  if (i.type !== "chooseBoardTargets" || !/additional cost to cast[^.]*sacrifice an? (creature|artifact|land|permanent)/i.test(cardInfo(name)?.text ?? "")) return "";
+  const targets = duel.view?.stack.find((s) => s.isCasting && s.identity.name === name)?.targets ?? [];
+  if (i.intent !== "sacrifice") return "First ";
+  return targets.length ? "Then " : "";
+}
+const nameOfTarget = (t: { kind: string; id: string }) => (t.kind === "player" ? (t.id === duel.me?.id ? "yourself" : duel.playerName(t.id)) : duel.view?.stack.find((s) => s.id === t.id)?.identity.name ?? duel.card(t.id)?.identity.name ?? "?");
+/** The button that makes a choice final; it names what you chose. */
+function confirmButton(act: "targets" | "cards", word: string, names: string[], min: number, max: number) {
+  const n = names.length, label = n === 1 ? `${word === "Choose" || word === "Target" ? "Confirm" : word} ${names[0]}` : n ? `${word === "Choose" || word === "Target" ? "Confirm" : word} ${n}${min === max ? ` of ${max}` : ""}` : min ? "Confirm" : "None";
+  return `<button class="btn primary say" data-do="${act}" ${n < min ? "disabled" : ""}>${esc(label)}</button>`;
 }
 /** The card whose targets were just finished with Done (fewer than it could have). */
 let targetsDone = "";
@@ -919,7 +964,9 @@ function targetState(kind: "card" | "player" | "spell", id: string) {
   if (duel.coop && kind === "player" && p?.input.type === "chooseAttackers" && p.input.attackTargets.some((t) => t.id === id)) return id === ui.attackFocus ? "target-on" : "target-ok";
   if (!p || p.input.type !== "chooseBoardTargets") return "";
   if (ui.targets.some((t) => t.id === id)) return "target-on selected";
-  return p.input.candidates.some((t) => t.id === id && (t.kind === kind || kind === "card")) ? "target-ok" : "";
+  if (!p.input.candidates.some((t) => t.id === id && (t.kind === kind || kind === "card"))) return "";
+  const { tone } = askOf(p), own = duel.isFriend(id) || duel.isFriend(kind === "spell" ? duel.view?.stack.find((s) => s.id === id)?.controllerId : duel.card(id)?.controllerId);
+  return `target-ok ask-${tone === "bad" && own ? "own" : tone}`; // a harmful spell: your own cards are dimmer
 }
 
 function hand(ownerId: string) {
@@ -930,7 +977,7 @@ function hand(ownerId: string) {
   return cards.map((c, i) => {
     const cls = interactionClass(c) || (ui.putBack.has(c.id) ? "selected" : "");
     const k = i - (n - 1) / 2;
-    return `<div class="hc" data-card="${esc(c.id)}" style="--r:${(k * spread).toFixed(2)}deg;--y:${(k * k * 0.8).toFixed(1)}px">${cardHtml(c, cls)}</div>`;
+    return `<div class="hc" data-card="${esc(c.id)}"${aimOf(c.id)} style="--r:${(k * spread).toFixed(2)}deg;--y:${(k * k * 0.8).toFixed(1)}px">${cardHtml(c, cls)}</div>`;
   }).join("");
 }
 
@@ -974,17 +1021,22 @@ function promptBar(): string {
         `<button class="btn" data-do="clearBlocks">Clear</button><button class="btn primary" data-do="block">${ui.blocks.size ? `Block with ${ui.blocks.size}` : "No blocks"}</button>`);
     case "chooseBoardTargets": {
       const n = ui.targets.length;
-      return bar(`${esc(i.presentation.title === "Friendly" ? "Choose a target" : i.presentation.title)} <small>Choose ${i.minTargets === i.maxTargets ? i.maxTargets : `${i.minTargets}-${i.maxTargets}`} target(s) (green glow).${src}</small>`,
-        `${i.maxTargets > 1 || i.minTargets === 0 ? `<button class="btn primary" data-do="targets" ${n < i.minTargets ? "disabled" : ""}>Done (${n})</button>` : ""}${i.cancellable ? `<button class="btn" data-do="cancelTargets">Cancel</button>` : ""}`);
+      const ask = askOf(p), step = stepOf(p), mineToo = (t: TargetRef) => duel.isFriend(t.id) || duel.isFriend(duel.card(t.id)?.controllerId);
+      const own = ask.tone === "bad" && ui.targets.some(mineToo), allMine = i.candidates.every(mineToo);
+      const count = i.maxTargets === 1 ? "" : i.minTargets === i.maxTargets ? ` (${i.maxTargets})` : i.minTargets ? ` (${i.minTargets} to ${i.maxTargets})` : ` (up to ${i.maxTargets})`;
+      const locked = step === "Then " ? (v.stack.find((s) => s.isCasting && s.identity.name === p.sourceCard?.identity.name)?.targets ?? []) : [];
+      const head = step ? step + ask.line[0].toLowerCase() + ask.line.slice(1) : ask.line;
+      return bar(`<b class="ask-${ask.tone}">${esc(head)}${count}</b><small>${p.sourceCard ? `For ${esc(p.sourceCard.identity.name)}. ` : ""}${locked.length ? `Chosen before: ${esc((ui.aimed.get(locked[0].id)?.word ?? "target").toLowerCase())} ${esc(locked.map(nameOfTarget).join(", "))}. ` : ""}${n ? "" : allMine && i.candidates.every((t) => t.kind === "card") ? "Click one of your own cards." : "Click it on the table."}${step === "First " ? " After that you choose what to sacrifice." : ""}</small>${own ? `<small class="warn">Careful: ${ui.targets.some((t) => t.kind === "player" && mineToo(t)) ? "that's your own side" : "that card is on your side"}.</small>` : ""}`,
+        `${confirmButton("targets", ask.word, ui.targets.map(nameOfTarget), i.minTargets, i.maxTargets)}${i.cancellable ? `<button class="btn" data-do="cancelTargets">Cancel</button>` : ""}`);
     }
     case "chooseCards": {
       const at = pickPlace(p);
       if (!at) break; // the window
-      const n = ui.picks.size, one = i.max === 1, seat = /Seat of the/.test(p.sourceCard?.identity.name ?? "");
+      const seat = /Seat of the/.test(p.sourceCard?.identity.name ?? "");
       const why = (i.presentation.description ?? i.presentation.text ?? "").trim();
       const count = i.min === i.max ? `${i.max}` : i.min ? `${i.min} to ${i.max}` : `up to ${i.max}`;
-      return bar(`<b>${esc(/Seat of the/.test(i.presentation.title) ? "Your relic: choose a card" : pretty(i.presentation.title))}</b><small>${why ? `${esc(pretty(why).replace(/[.:]?$/, "."))} ` : ""}Click ${count} card${i.max === 1 ? "" : "s"} ${at === "hand" ? "in your hand" : at === "battlefield" ? "on the battlefield" : "in your hand or on the battlefield"} (yellow rim).${seat || p.sourceCard?.identity.name === i.presentation.title ? "" : src}</small>`,
-        one ? (i.min === 0 ? `<button class="btn" data-do="cards">None</button>` : "") : `<button class="btn primary" data-do="cards" ${n < i.min ? "disabled" : ""}>${n || i.min ? `Done (${n}${i.min === i.max ? `/${i.max}` : ""})` : "None"}</button>`);
+      return bar(`<b class="ask-${askOf(p).tone}">${esc(/Seat of the/.test(i.presentation.title) ? "Your relic: choose a card" : askOf(p).line || pretty(i.presentation.title))}</b><small>${askOf(p).line && i.presentation.title !== askOf(p).word && !p.sourceCard ? `${esc(pretty(i.presentation.title))}. ` : ""}${why ? `${esc(pretty(why).replace(/[.:]?$/, "."))} ` : ""}Click ${count} card${i.max === 1 ? "" : "s"} ${at === "hand" ? "in your hand" : at === "battlefield" ? "on the battlefield" : "in your hand or on the battlefield"} (yellow rim).${seat || (!askOf(p).line && p.sourceCard?.identity.name === i.presentation.title) ? "" : src}</small>`,
+        confirmButton("cards", askOf(p).word, [...ui.picks].map((id) => i.cards.find((c) => c.id === id)?.identity.name ?? "?"), i.min, i.max));
     }
     case "mulliganPutBack":
       return bar(`Put ${i.count} card(s) from your hand on the bottom of your library (click them). ${ui.putBack.size}/${i.count}`,
@@ -1134,11 +1186,10 @@ function targetGallery(i: Extract<Prompt["input"], { type: "chooseBoardTargets" 
     return `<div class="tg-card ${chosen(t.id) ? "on" : ""}" data-do="pickTarget" data-id="${esc(t.id)}" data-card="${esc(t.id)}" title="${esc(c?.identity.name ?? "")}">${face}</div>`;
   };
   const sections = [...groups].map(([w, ts]) => `<div class="tg-group"><span class="tag">${esc(w)} · ${ts.length}</span><div class="cards">${ts.map(tile).join("")}</div></div>`).join("");
-  const n = ui.targets.length, multi = i.maxTargets > 1 || i.minTargets === 0;
   // Forge calls anything that isn't harmful "Friendly"
   return `${title(i.presentation.title === "Friendly" ? "Choose a card" : i.presentation.title, `Choose ${i.minTargets === i.maxTargets ? i.maxTargets : `${i.minTargets}-${i.maxTargets}`} target${i.maxTargets === 1 ? "" : "s"}. Every legal target is shown here.`)}
     <div class="tg-gallery">${sections}</div>
-    <div class="buttons">${i.cancellable ? `<button class="btn" data-do="cancelTargets">Cancel</button>` : ""}${multi ? `<button class="btn primary" data-do="targets" ${n < i.minTargets ? "disabled" : ""}>Done (${n})</button>` : ""}</div>`;
+    <div class="buttons">${i.cancellable ? `<button class="btn" data-do="cancelTargets">Cancel</button>` : ""}${confirmButton("targets", askOf(P()!).word, ui.targets.map(nameOfTarget), i.minTargets, i.maxTargets)}</div>`;
 }
 
 // ---- preview (only while pointing at a card or relic) + log (kept for tests, not shown) ----------------------------------------------------------------------------------------------
@@ -1267,8 +1318,7 @@ function clickCard(id: string, ev: MouseEvent) {
       break;
     case "chooseCards":
       if (!pickPlace(p) || !i.cards.some((c) => c.id === id) || performance.now() - pickAt < BAR_ARM_MS) return;
-      if (i.max === 1) return send({ type: "chooseCards", output: { type: "chooseCardsDecision", chosenCardIds: [id] } }); // one card: the click is the choice
-      if (!ui.picks.delete(id) && ui.picks.size < i.max) ui.picks.add(id);
+      if (!ui.picks.delete(id)) { if (i.max === 1) ui.picks.clear(); if (ui.picks.size < i.max) ui.picks.add(id); } // one card: another click changes your mind
       sfx("click");
       render();
       break;
@@ -1287,10 +1337,9 @@ function toggleTarget(id: string) {
   if (!cand) return;
   const at = ui.targets.findIndex((t) => t.id === id);
   if (at >= 0) ui.targets.splice(at, 1);
+  else if (p.input.maxTargets === 1) ui.targets = [cand]; // another click changes your mind
   else if (ui.targets.length < p.input.maxTargets) ui.targets.push(cand);
-  if (p.input.maxTargets === 1 && p.input.minTargets === 1 && ui.targets.length === 1) {
-    return send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: ui.targets } });
-  }
+  sfx("click");
   render();
 }
 
@@ -1616,7 +1665,8 @@ document.addEventListener("click", (ev) => {
       case "clearBlocks": ui.blocks.clear(); ui.pendingBlocker = null; return render();
       case "block": ui.blocksDone = duel.view?.turn ?? 0; return send({ type: "chooseBlockers", output: { type: "declareBlockers", assignments: [...ui.blocks].map(([blockerId, attackerId]) => ({ blockerId, attackerId })) } });
       case "targets":
-        targetsDone = ui.targets.length ? p.sourceCard?.id ?? "" : "";
+        targetsDone = ui.targets.length && i.maxTargets > 1 ? p.sourceCard?.id ?? "" : "";
+        for (const t of ui.targets) ui.aimed.set(t.id, askOf(p));
         return send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: ui.targets } });
       case "pickTarget": return toggleTarget(doEl.dataset.id!);
       case "cancelTargets": return send({ type: "chooseBoardTargets", output: { type: "cancel" } });

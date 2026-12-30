@@ -64,12 +64,16 @@ try {
       attackers: v.zones.filter((z) => z.zone === "battlefield").flatMap((z) => z.cards).filter((c) => c.isAttacking).length,
       words: document.querySelector(".blocklist")?.innerText.replace(/\\n/g, " ") ?? "", end: !!document.querySelector('.promptbar [data-do="endTurn"]') };
   })()`;
+  const upright = new Set();
   const seen = { mine: 0, theirs: 0, choosing: 0, open: 0, early: 0, declared: new Set(), attacked: new Set(), main2: new Set(), ended: new Set(), wrong: new Set(), endInCombat: 0 };
   let blockShownFrom = 0, longest = 0;
   for (const end = Date.now() + 100000; Date.now() < end; await sleep(60)) {
     const s = await js(LOOK);
     if (!s) continue;
     if (s.over) break;
+    // attackers lie tapped (drawn wider than high) unless they have vigilance
+    if (/^combatDeclare/.test(s.step)) for (const x of await js(`(() => { const d = window.__rw.duel; return [...document.querySelectorAll(".field .perm.attacking")].filter((e) => { const c = d.card(e.dataset.card), r = e.querySelector(".card").getBoundingClientRect(); return !c.keywords.some((k) => /vigilance/i.test(k)) && r.width < r.height && getComputedStyle(e).visibility !== "hidden" && !e.getAnimations().length; }).map((e) => d.card(e.dataset.card).identity.name + (d.card(e.dataset.card).tapped ? " (tapped)" : " (untapped)")); })()`)) upright.add(x);
+    if (s.attackers && s.my && !seen.tap) { seen.tap = 1; await sleep(400); await shot("tapped"); }
     const fight = s.step === "combatDeclareBlockers";
     if (!seen.relic) { // a relic that triggers shows its picture and text on the stack
       const t = await js(`(() => { const f = document.querySelector(".stack-top .relic-face"), i = f?.querySelector("img"); return f && { name: f.innerText.trim(), pic: !!i && i.complete && i.naturalWidth > 0, who: document.querySelector(".stack-top .who").textContent, what: document.querySelector(".stack-top .what")?.textContent ?? "" }; })()`);
@@ -116,6 +120,7 @@ try {
   check(!seen.early, "but not before you have chosen your blockers");
   check(!seen.wrong.size, `lines and blocks agree ${[...seen.wrong].join(" | ")}`);
   check(seen.main2.size >= 2 && !skipped.length, `after combat you're in the second main phase (turns ${[...seen.main2]}; attacked on ${[...seen.attacked]}; missed ${skipped})`);
+  check(!upright.size, `attackers are turned sideways ${[...upright].join()}`);
   check(!seen.endInCombat, "no End turn button in the middle of combat");
   console.log(problems.length ? `${problems.length} PROBLEMS\n${problems.join("\n")}` : "combat OK");
   exit = problems.length ? 2 : 0;

@@ -79,7 +79,7 @@ const STEP = `(() => {
     case "chooseBoardTargets": {
       const tgt = document.querySelector(".target-ok[data-card], .target-ok[data-stack], .plate.target-ok");
       if (tgt) { tgt.click(); did = tgt.matches("[data-stack]") ? "target a spell" : "target"; if (tgt.matches("[data-stack]")) window.__spellTargets = (window.__spellTargets ?? 0) + 1; }
-      if (!did || p.input.maxTargets > 1 || p.input.minTargets === 0) did = (click('[data-do="targets"]') || click('[data-do="cancelTargets"]')) && "targets done";
+      if (true) did = (click('[data-do="targets"]:not([disabled])') || click('[data-do="cancelTargets"]')) && "targets done";
       break;
     }
     case "chooseBoolean": did = click('[data-do="bool"][data-v="1"]') && "yes"; break;

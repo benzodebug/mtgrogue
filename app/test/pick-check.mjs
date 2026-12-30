@@ -1,5 +1,5 @@
 // Browser check: a choice among cards in sight (discard, sacrifice, return a permanent) is made by clicking them where they
-// lie, without a window (user, 2026-12-30). One small deck per kind of choice, all at once, each its own ports.
+// lie, without a window, and made final with a Confirm button that names it (user, 2026-12-30). One small deck per kind of choice, all at once, each its own ports.
 // Screenshots: test/out/pick-*.png.   Run: npx vite build; node test/pick-check.mjs
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -9,6 +9,7 @@ const CASES = {
   discard: { deck: [["Faithless Looting", 12], ["Raging Goblin", 4], ["Lightning Bolt", 2], ["Mountain", 12]], place: "hand", want: /Faithless Looting/, to: "graveyard" },
   bounce: { deck: [["Emancipation Angel", 12], ["Savannah Lions", 4], ["Plains", 14]], place: "battlefield", want: /Emancipation Angel/, to: "hand" },
   sacrifice: { deck: [["Accursed Centaur", 8], ["Altar's Reap", 6], ["Carrion Feeder", 4], ["Swamp", 12]], place: "battlefield", want: /Centaur|Reap|Feeder/, to: "graveyard" },
+  splinters: { deck: [["Bone Splinters", 12], ["Walking Corpse", 8], ["Swamp", 10]], want: /Bone Splinters/, two: true },
   onetarget: { deck: [["Electrolyze", 14], ["Island", 8], ["Mountain", 8]], want: /Electrolyze/, face: true },
 };
 if (!process.argv[2]) {
@@ -99,6 +100,28 @@ try {
       if (now.window) { await shot("window"); bad("a window opened for " + now.title + ": " + (await evalJs(`document.querySelector("#modal").innerText.slice(0, 200)`))); };
       if (now.type === "chooseCards" && now.lit !== now.offered) bad(`${now.lit} cards lit, ${now.offered} offered`);
       await shot("ask" + done);
+      if (CASE.two) { // destroy one, sacrifice another: each says what it is for, and nothing happens before Confirm
+        const ask = (sel) => evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return e && e.textContent.trim(); })()`), idOf = () => evalJs("window.__rw.duel.prompt?.promptId");
+        const pick = (sel) => evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e?.click(); return e ? window.__rw.duel.card(e.dataset.card).identity.name : null; })()`);
+        if (!(await evalJs('!!document.querySelector(".field .target-ok.ask-bad")'))) { await click('[data-do="cancelTargets"]'); await sleep(500); continue; } // no enemy creature yet
+        if (!/destroy/i.test(now.bar) || !/sacrifice/i.test(now.bar)) bad("the first question isn't clear: " + now.bar);
+        if (!(await evalJs('document.querySelector(\'[data-do="targets"]\').disabled'))) bad("Confirm is open before anything is chosen");
+        const victim = await pick(".field .target-ok.ask-bad"); await sleep(700);
+        if ((await idOf()) !== q.id) bad("the click alone decided");
+        console.log("button:", await ask('.promptbar [data-do="targets"]'), "| on the card:", await evalJs('document.querySelector(".field [data-aim]")?.dataset.aim'));
+        if ((await ask('.promptbar [data-do="targets"]')) !== "Destroy " + victim) bad("the button doesn't name the victim");
+        await shot("destroy" + done); await click('.promptbar [data-do="targets"]');
+        await until(`window.__rw.duel.prompt && window.__rw.duel.prompt.promptId !== ${JSON.stringify(q.id)}`, 8000);
+        const second = await evalJs(PROMPT); console.log(JSON.stringify(second));
+        if (!second || !/give up/i.test(second.bar) || !second.bar.includes(victim)) bad("the second question isn't clear");
+        else {
+          seen.add(second.id); const mineToo = await pick(".field .target-ok.ask-pay"); await sleep(300); await shot("sacrifice" + done);
+          console.log("button:", await ask('.promptbar [data-do="targets"]'), "| on the cards:", await evalJs('[...document.querySelectorAll(".field [data-aim]")].map((e) => e.dataset.aim).join()'));
+          if ((await ask('.promptbar [data-do="targets"]')) !== "Sacrifice " + mineToo) bad("the button doesn't name the sacrifice");
+          await click('.promptbar [data-do="targets"]'); if (!(await until(`window.__rw.duel.prompt?.promptId !== ${JSON.stringify(second.id)}`, 8000))) bad("the sacrifice wasn't taken");
+        }
+        done++; continue;
+      }
       if (CASE.face) { // "one or two targets", only the enemy chosen: cast at once, all the damage there
         const life = "window.__rw.duel.view.players.find((p) => !p.isHuman).life", was = await evalJs(life);
         await evalJs('document.querySelector(".seat.them .plate.target-ok").click()'); await sleep(200); await shot("chosen" + done);
@@ -113,7 +136,7 @@ try {
       for (const n of names.filter(Boolean)) before[n] = await count(n);
       const ids = [], moved = {};
       for (let k = 0; k < Math.max(1, now.min); k++) { const nm = await evalJs(`(() => { const e = [...document.querySelectorAll("#hand .hc:has(> .card.selectable), .field [data-card].selectable, .field [data-card].target-ok")][0]; return window.__rw.duel.card(e?.dataset.card)?.identity.name; })()`); moved[nm] = (moved[nm] ?? 0) + 1; ids.push(await press(0)); await sleep(200); }
-      if (now.max > 1) { await shot("chosen" + done); if (now.type === "chooseCards" && (await evalJs("window.__rw.ui.picks.size")) !== now.min) bad("the clicked cards weren't chosen"); await click('[data-do="cards"], [data-do="targets"]'); }
+      { await shot("chosen" + done); if ((await evalJs("window.__rw.duel.prompt?.promptId")) !== q.id) bad("the click alone decided"); if (now.type === "chooseCards" && (await evalJs("window.__rw.ui.picks.size")) !== now.min) bad("the clicked cards weren't chosen"); await click('[data-do="cards"], [data-do="targets"]'); }
       if (!(await until(`window.__rw.duel.prompt?.promptId !== ${JSON.stringify(q.id)}`, 8000))) bad("the choice wasn't taken");
       await until("!!window.__rw.duel.prompt", 8000); await sleep(200);
       console.log("clicked", JSON.stringify(moved));

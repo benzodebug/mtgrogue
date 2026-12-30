@@ -23,7 +23,7 @@ const rectOf = (el: Element): Rect => { const b = el.getBoundingClientRect(); re
 /** Where a card is, at its own size (its bounding box is bigger while it is turned). */
 const cardRect = (el: HTMLElement): Rect => { const b = el.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight; return { x: b.left + b.width / 2 - w / 2, y: b.top + b.height / 2 - h / 2, w, h }; };
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
-const isTurned = (perm: Element) => perm.classList.contains("tapped") && !perm.classList.contains("attacking");
+const isTurned = (perm: Element) => perm.classList.contains("tapped");
 const fieldSel = (id: string) => `.field :is(.perm, .att-card)[data-card="${CSS.escape(id)}"]`;
 const plateSel = (id: string) => `.plate[data-player="${CSS.escape(id)}"]`;
 const center = (r: Rect) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });

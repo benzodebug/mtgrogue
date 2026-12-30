@@ -23,7 +23,17 @@ const flies = (c: any) => /\bflying\b/i.test([...(c.keywords ?? [])].join(" ") +
 /** Nothing of theirs that is untapped can block it. */
 const slipsBy = (c: any, blockers: any[]) => !blockers.length || /can't be blocked(?! (by|except))/i.test(textOf(c)) || (flies(c) && !blockers.some((b) => flies(b) || /reach/i.test(textOf(b))));
 
-export interface Result { won: boolean | null; turns: number; myLife: number; oppLife: number; unsupported: string[]; curseTriggers: number; attacks: number; /** Creatures on both sides and the bot's lands and hand when the duel ended. */ theirBoard: string[]; myBoard: string[]; myLands: number; myHand: number; myLibrary: number; /** Pressure: creatures the AI sent, and creatures that could have gone, over all its turns. */ sent: number; ready: number; note?: string }
+/** An attack with nothing to gain: a creature that can block it kills it and lives, and there aren't enough attackers to swamp the blockers. */
+export function attackForNothing(v: any, c: any): string {
+  const foes = v.players.filter((p: any) => (p.teamNumber ?? p.id) !== (v.players.find((x: any) => x.id === c.controllerId)?.teamNumber ?? c.controllerId)).map((p: any) => p.id);
+  const field = v.zones.filter((z: any) => z.zone === "battlefield").flatMap((z: any) => z.cards), blockers = field.filter((x: any) => foes.includes(x.controllerId) && isCreature(x) && !x.tapped);
+  const going = field.filter((x: any) => x.isAttacking && x.controllerId === c.controllerId).length, p = Number(c.power), t = Number(c.toughness);
+  if (going >= 2 * blockers.length || /deathtouch|indestructible|menace|can't be blocked|walk\b|fear|intimidate|shadow|attacks each/i.test([...(c.keywords ?? [])].join() + textOf(c))) return "";
+  const b = blockers.find((x: any) => Number(x.toughness) > p && Number(x.power) >= t && !slipsBy(c, [x]));
+  return b ? `turn ${v.turn}: ${c.identity?.name} ${p}/${t} into ${b.identity?.name} ${b.power}/${b.toughness}` : "";
+}
+
+export interface Result { won: boolean | null; turns: number; myLife: number; oppLife: number; unsupported: string[]; curseTriggers: number; attacks: number; /** Creatures on both sides and the bot's lands and hand when the duel ended. */ theirBoard: string[]; myBoard: string[]; myLands: number; myHand: number; myLibrary: number; /** Pressure: creatures the AI sent, and creatures that could have gone, over all its turns. */ sent: number; ready: number; /** Attackers that one of the bot's blockers could kill and survive (attackForNothing). */ wasted: string[]; note?: string }
 
 export const tokensSeen = new Map<string, string>(), tokensAtStart = new Set<string>();
 export const evidence = new Map<string, number>();
@@ -41,7 +51,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
     let asked: any = null, answered: any = null;
     let last: any = null, myId = "", oppId = "", done = false;
     let payKey = "", payTries = 0, attacks = 0, refused = 0, refusedTurn = 0;
-    const stackSeen = new Set<string>(), sent = new Set<string>(), ready = new Set<string>();
+    const stackSeen = new Set<string>(), sent = new Set<string>(), ready = new Set<string>(), wasted = new Map<string, string>();
     const table = (v: any) => [myId, oppId].map((o) => { const p = v.players.find((x: any) => x.id === o); return { life: p?.life ?? 0, tokens: zone(v, o, "battlefield").filter((c: any) => c.identity?.isToken).length, hand: v.zones.find((z: any) => z.ownerId === o && z.zone === "hand")?.count ?? 0, library: v.zones.find((z: any) => z.ownerId === o && z.zone === "library")?.count ?? 0 }; });
     let watching: { name: string; id: string; was: any } | null = null;
     const tries = new Map<string, number>();
@@ -58,7 +68,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
       if (process.env.RW_EFFECTS && last) for (const c of zone(last, myId, "command")) for (const [k, n] of Object.entries(c.counters ?? {})) evidence.set(`${c.identity?.name} holds ${n} ${k}`, 1);
       const mine = last?.players.find((p: any) => p.id === myId), them = last?.players.find((p: any) => p.id === oppId);
       engine.dispose();
-      resolve({ won: null, turns: last?.turn ?? 0, myLife: mine?.life ?? -1, oppLife: them?.life ?? -1, unsupported: [...unsupported], curseTriggers: curseSeen.size, attacks, sent: sent.size, ready: ready.size, ...boards(), ...r });
+      resolve({ won: null, turns: last?.turn ?? 0, myLife: mine?.life ?? -1, oppLife: them?.life ?? -1, unsupported: [...unsupported], curseTriggers: curseSeen.size, attacks, sent: sent.size, ready: ready.size, wasted: [...wasted.values()], ...boards(), ...r });
     };
 
     function decide(prompt: any): any {
@@ -125,6 +135,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
           return { type: "payManaCost", output: { type: "pay", auto: !input.canConfirmFromPool } };
         }
         case "chooseAttackers": {
+          if (process.env.RW_STAY) return { type: "chooseAttackers", output: { type: "declareAttackers", assignments: [] } }; // stays home as a wall (attack-check.ts)
           // the last declaration was refused (a creature must attack, or can't alone): all of them, then none
           if (refused) {
             const t = input.attackTargets.find((x: any) => x.kind === "player");
@@ -214,6 +225,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
         const v = state.gameView; last = v;
         if (!myId) { myId = v.players.find((p: any) => p.isHuman)?.id; oppId = v.players.find((p: any) => !p.isHuman)?.id; }
         if (v.activePlayerId === oppId) for (const c of zone(v, oppId, "battlefield").filter(isCreature)) {
+          if (c.isAttacking && v.step === "combatDeclareAttackers" && !sent.has(`${v.turn}|${c.id}`)) { const w = attackForNothing(v, c); if (w) wasted.set(`${v.turn}|${c.id}`, w); }
           if (c.isAttacking) sent.add(`${v.turn}|${c.id}`);
           if (c.isAttacking || (v.step === "main1" && !c.tapped && !c.summoningSick)) ready.add(`${v.turn}|${c.id}`);
         }

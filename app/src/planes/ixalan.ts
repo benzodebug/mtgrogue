@@ -12,8 +12,9 @@ const TREASURE = "c_a_treasure_sac";
 
 const GOLD_FEVER: Relic = {
   id: "gold_fever", name: "Gold Fever", rarity: "S", kind: "plane", glyph: "◈",
-  text: "Ixalan: the first time each turn a creature deals combat damage to a player, its controller creates a Treasure (sacrifice it for one mana of any color). You too.",
-  script: whenever("Mode$ DamageDone | ValidSource$ Creature | ValidTarget$ Player | CombatDamage$ True | ActivationLimit$ 1", token(TREASURE, 1, "TriggeredSourceController"), "The first time each turn a creature deals combat damage to a player, its controller creates a Treasure token."),
+  text: "Ixalan: the first time each turn one of a player's creatures deals combat damage to a player, its controller creates a Treasure (sacrifice it for one mana of any color). You too.",
+  everySeat: true,
+  script: whenever("Mode$ DamageDone | ValidSource$ Creature.YouCtrl | ValidTarget$ Player | CombatDamage$ True | ActivationLimit$ 1", token(TREASURE), "The first time each turn a creature you control deals combat damage to a player, create a Treasure token."),
 };
 
 export const IXALAN_ELITE_RELICS: Relic[] = [

@@ -82,11 +82,11 @@ try {
       if (who === "zegana") { const c = s.board.find(([n]) => /Experiment|Cloudfin/.test(n)); if (c) { await sleep(500); const n = await js(`(() => { const d = window.__rw.duel; return JSON.stringify((d.zone(d.me.id, "battlefield").cards).map((c) => c.counters)); })()`); if (/P1P1/.test(n)) { check(true, `the vial: ${c[0]} has ${n}`); check(![...seen.questions].some((q) => /vial/i.test(q)), "no question asked about it"); await shot("zegana"); done = true; break; } } }
       if (who === "meren" && s.type === "chooseBoardTargets" && s.modal && s.exp > 0) { // (without experience she only asks for a card to the hand)
         check(s.exp > 0, `experience counters: ${s.exp}`); check(/experience/.test(s.plate), `the plate shows them: "${s.plate}"`); await shot("meren-choice");
-        const before = s.board.length + s.hand.length; await js(`document.querySelector('#modal [data-do="pickTarget"]').click()`); await sleep(1500);
+        const before = s.board.length + s.hand.length; await js(`document.querySelector('#modal [data-do="pickTarget"]').click(); document.querySelector('#modal [data-do="targets"]').click()`); await sleep(1500);
         const after = await js(`(() => { const d = window.__rw.duel; return d.zone(d.me.id, "battlefield").cards.length + d.zone(d.me.id, "hand").cards.length; })()`);
         check(after > before, `Meren brings a creature back (${before} -> ${after})`); await shot("meren-after"); done = true; break;
       }
-      if (who === "meren" && s.type === "chooseBoardTargets" && s.modal) { await js(`document.querySelector('#modal [data-do="pickTarget"]').click()`); await sleep(500); continue; }
+      if (who === "meren" && s.type === "chooseBoardTargets" && s.modal) { await js(`document.querySelector('#modal [data-do="pickTarget"]').click(); document.querySelector('#modal [data-do="targets"]').click()`); await sleep(500); continue; }
       if (s.type !== "chooseAction") { if (s.type === "chooseBoardTargets" && who === "yuriko") swapped ??= "asked which attacker"; await js(STEP); continue; }
       // the main phases: a land, then the wanted cards; ninjutsu after blocks; Fume Spitter once Meren is out
       const did = await js(`(() => {

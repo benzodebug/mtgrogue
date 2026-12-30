@@ -140,8 +140,11 @@ try {
   await click('[data-run="fight"]');
   await until(`!!window.__rw.duel.prompt && window.__rw.duel.view?.turn <= 1`, 40000);
   const mustAttack = `(() => { const d = window.__rw.duel, i = d.prompt?.input; return i?.type === "chooseAttackers" && i.attackers.some(a => d.card(a.attackerId)?.identity?.name === "Juggernaut"); })()`;
+  // here the bot plays every turn and never blocks: it used to throw its only Juggernaut in front of an attacker, turn after turn
+  const KEEP = STEP.trim().replace(/;$/, "").replace("v.turn % 4 === 0", "false").replace("a && !rw.ui.blocks.size", "false");
+  if (KEEP.includes("v.turn % 4 === 0") || KEEP.includes("a && !rw.ui.blocks.size")) bad("the bot of browser-duel.mjs changed: this part has to follow");
   let met = false;
-  for (const end = Date.now() + 45000; Date.now() < end && !met; await sleep(60)) { if (await evalJs(mustAttack)) { met = true; break; } const r = await evalJs(`${mustAttack} ? { state: "met" } : (${STEP.trim().replace(/;$/, "")})`); met = r.state === "met"; if (r.state === "over") { console.log("over:", JSON.stringify(r), await evalJs("document.body.dataset.screen + window.__rw.duel.view?.turn")); break; } }
+  for (const end = Date.now() + 45000; Date.now() < end && !met; await sleep(60)) { if (await evalJs(mustAttack)) { met = true; break; } const r = await evalJs(`${mustAttack} ? { state: "met" } : (${KEEP})`); met = r.state === "met"; if (r.state === "over") { console.log("over:", JSON.stringify(r), await evalJs("document.body.dataset.screen + window.__rw.duel.view?.turn")); break; } }
   if (!met) bad("Juggernaut never got to attack");
   else {
     const chosen = `[...window.__rw.ui.attackers].map(id => window.__rw.duel.card(id)?.identity?.name).join()`;

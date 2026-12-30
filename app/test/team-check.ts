@@ -4,6 +4,8 @@
 // both can play a land and cast spells, and the turn after it belongs to the other team.
 // With "relics": every relic, curse, boss's signature and plane modifier takes part once (they were made for duels of two), for
 // RELIC_TURNS turns each game; the engine mustn't complain and the team's life must start right and stay shared.
+// RW_MOD=gold_fever|nothing_wasted: a plane's modifier that counts for each player; both friends must get their token, once a turn, and
+// a token's death must not count.
 // Run: node test/team-check.ts [games=4] [at once=2] [relics [part=0] [parts=1]]     RW_ENGINE=<folder with forgeharness.js and forgeharness.js.wasm>
 import fs from "node:fs";
 import os from "node:os";
@@ -13,11 +15,13 @@ import { toForgeDeck } from "../src/decks.ts";
 import { INNISTRAD } from "../src/planes/innistrad.ts";
 import { PLANES, enemiesOf } from "../src/planes/index.ts";
 import { CHARACTERS } from "../src/characters.ts";
+import { setOf } from "../src/cards.ts";
 import { allRelics, seatSetup, type Loadout, type Relic } from "../src/relics.ts";
 
 const relicMode = process.argv[4] === "relics", part = Number(process.argv[5] ?? 0), parts = Number(process.argv[6] ?? 1), RELIC_TURNS = 9, EACH = 5;
 const foesCards = [...new Set(PLANES.flatMap((p) => [p.modifier, ...enemiesOf(p).flatMap((e) => [e.signature, ...(e.curses ?? [])])]).filter((x): x is Relic => !!x))];
 const oursCards = allRelics().filter((x) => !foesCards.includes(x) || x.curse).filter((_, i) => i % parts === part), theirCards = foesCards.filter((_, i) => i % parts === part);
+const mod = process.env.RW_MOD ? PLANES.map((p) => p.modifier).find((m) => m.id === process.env.RW_MOD)! : null, MOD_TURNS = 14;
 const games = relicMode ? Math.ceil(oursCards.length / (2 * EACH)) : Number(process.argv[2] ?? 4), atOnce = Number(process.argv[3] ?? 2), LIFE = 30, SECONDS = 240;
 const dir = process.env.RW_ENGINE ? path.resolve(process.env.RW_ENGINE) : "";
 if (!dir || !fs.existsSync(path.join(dir, "forgeharness.js.wasm"))) throw new Error("Set RW_ENGINE to the folder of the engine build");
@@ -48,6 +52,7 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
       const lost = (v?.players ?? []).map((p: any) => p.status === "lost" || p.life <= 0);
       if (ok && v?.gameOver && !(lost[0] === lost[1] && lost[2] === lost[3] && lost[0] !== lost[2])) wrong.add("the partners didn't end together: " + v.players.map((p: any) => `${p.name} ${p.status}`).join(", "));
       engine.dispose();
+      if (mod) { judgeMod(); return resolve({ text: `game ${n}: ${why}${note}`, wrong: [...wrong], attacks }); }
       let before: { team: number } | null = null, bothDrew = 0, bothPlayed = 0, together = 0;
       for (const [no, t] of [...turns].sort((x, y) => x[0] - y[0])) {
         if (before && before.team === t.team) wrong.add(`turn ${no} belongs to the same team as the one before`);
@@ -63,6 +68,21 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
       resolve({ text: `game ${n}: ${why}, turn ${v?.turn}, ${v?.players.map((p: any) => `${p.name} ${p.life} ${p.status}`).join(" | ")}, over ${v?.gameOver}, winner ${v?.winnerId ?? "-"}, seen ${attacks} attackers${note}`, wrong: [...wrong], attacks });
     };
     const trace: string[] = [], began0 = Date.now(), put = (t: string) => { trace.push(`${((Date.now() - began0) / 1000).toFixed(1)}s ${latest?.turn} ${latest?.step} ${t}`); };
+    const made = new Map<string, number>(), dead = new Map<string, { real: number; token: number }>(), known = new Set<string>();
+    let field0 = new Map<string, any>();
+    const watchMod = (v: any) => {
+      const field = new Map<string, any>(v.zones.filter((z: any) => z.zone === "battlefield").flatMap((z: any) => z.cards).map((c: any) => [c.id, c])), at = (c: any) => `${v.turn}|${c.controllerId}`;
+      for (const [id, c] of field0) if (!field.has(id) && isCreature(c)) { const d = dead.get(at(c)) ?? { real: 0, token: 0 }; / Token$/.test(c.identity?.name) ? d.token++ : d.real++; dead.set(at(c), d); }
+      for (const [id, c] of field) if (!known.has(id)) { known.add(id); if ((mod!.id === "gold_fever" ? /^Treasure/ : /^Myr/).test(c.identity?.name)) made.set(at(c), (made.get(at(c)) ?? 0) + 1); }
+      field0 = field;
+    };
+    const judgeMod = () => {
+      for (const [k, n] of made) if (n > 1) wrong.add(`${mod!.name}: ${n} tokens for ${k}`);
+      if (mod!.id === "nothing_wasted") for (const [k, n] of made) if (!dead.get(k)?.real) wrong.add(`a Myr without a nontoken creature dying: ${k} ${n} ${JSON.stringify(dead.get(k))}`);
+      const mine = [0, 1].map((i) => [...made.keys()].filter((k) => k.endsWith("|" + latest.players[i].id)).length);
+      if (mine.some((n) => !n)) wrong.add(`${mod!.name}: the friends got ${mine}`);
+      note += `, ${mod!.name}: turns with a token ${mine} (enemies ${made.size - mine[0] - mine[1]}); turns where only tokens died ${[...dead.values()].filter((d) => d.token && !d.real).length}`;
+    };
     let note = "", asked = 0, began = false, want = 0;
     const decide = (p: any, v: any): any => {
       const i = p.input, cards = v.zones.flatMap((z: any) => z.cards), card = (id: string) => cards.find((c: any) => c.id === id), me = p.decidingPlayerId, mine = team(v, me);
@@ -123,6 +143,7 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
         }
         // an AI's creature attacking its partner
         for (const x of v.zones.flatMap((z: any) => z.cards)) { const t = x.attackingPlayerId ?? x.attacking?.targetId; if (t && v.players.some((p: any) => p.id === t) && team(v, t) === team(v, x.controllerId)) wrong.add("a creature attacks its own team"); }
+        if (mod) { watchMod(v); if (v.turn > MOD_TURNS) return finish("played enough", true); }
         if (relicMode && v.turn === 1 && !began) { began = true; if (Math.abs(a.life - want) > 6) wrong.add(`the team starts with ${a.life} life instead of ${want}`); }
         if (relicMode && v.turn > RELIC_TURNS) return finish("played enough", true);
         if (v.gameOver) setTimeout(() => finish("game over", true), 1000);
@@ -157,6 +178,13 @@ function play(n: number): Promise<{ text: string; wrong: string[]; attacks: numb
       note = ` [${[...two.flat(), ...theirs.flat()].map((r) => r.id).join(" ")}]`;
       const forgeAssets = (await engine.buildAssets(decks as any)) + setup.frames;
       return void (await engine.startMultiplayerGame({ decks, playerNames: ["You", "Friend", "AI One", "AI Two"], enginePlayerIndex: 0, startingLife: LIFE, forgeAssets } as any));
+    }
+    if (mod) {
+      const list = (cards: [string, number][]) => ({ name: "test", cards: cards.map(([name, count]) => ({ name, count, setCode: setOf(name) })) });
+      const mine = mod.id === "gold_fever" ? list([["Savannah Lions", 16], ["Plains", 24]]) : list([["Doomed Traveler", 16], ["Savannah Lions", 6], ["Plains", 18]]), foe = mod.id === "gold_fever" ? list([["Forest", 40]]) : list([["Grizzly Bears", 22], ["Forest", 18]]);
+      const setup = seatSetup([0, 1, 2, 3].map((i) => ({ baseLife: i < 2 ? 200 : 400, relics: [mod] })));
+      const decks = [mine, mine, foe, foe].map((d, i) => ({ ...toForgeDeck(d), format: "commander", commanders: setup.commanders[i] }));
+      return void (await engine.startMultiplayerGame({ decks, playerNames: ["You", "Friend", "AI One", "AI Two"], enginePlayerIndex: 0, startingLife: LIFE, forgeAssets: (await engine.buildAssets(decks as any)) + setup.frames } as any));
     }
     const pool = INNISTRAD.commonEnemies, deck = (k: number) => toForgeDeck(pool[(n + k) % pool.length].deck);
     await engine.startMultiplayerGame({ decks: [deck(0), deck(1), deck(2), deck(3)], playerNames: ["You", "Friend", "AI One", "AI Two"], enginePlayerIndex: 0, startingLife: LIFE } as any);

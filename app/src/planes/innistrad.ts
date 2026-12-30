@@ -43,7 +43,7 @@ const MIKAEUS_BLESSING: Relic = {
   id: "mikaeus_blessing", name: "Mikaeus's Blessing", rarity: "S", kind: "signature", glyph: "✚",
   text: "The Lunarch's dark gift: whenever one of his nontoken Zombies dies, he makes a tapped 2/2 Zombie.",
   script: [
-    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Zombie+nonToken+YouCtrl | TriggerZones$ Command | Execute$ TrigRise | TriggerDescription$ Whenever a nontoken Zombie you control dies, create a tapped 2/2 black Zombie creature token.",
+    "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.Zombie+!token+YouCtrl | TriggerZones$ Command | Execute$ TrigRise | TriggerDescription$ Whenever a nontoken Zombie you control dies, create a tapped 2/2 black Zombie creature token.",
     "SVar:TrigRise:DB$ Token | TokenAmount$ 1 | TokenScript$ b_2_2_zombie | TokenOwner$ You | TokenTapped$ True",
   ],
 };

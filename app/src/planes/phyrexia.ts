@@ -10,8 +10,9 @@ const MYR = "c_1_1_a_myr";
 
 const NOTHING_WASTED: Relic = {
   id: "nothing_wasted", name: "Nothing Is Wasted", rarity: "S", kind: "plane", glyph: "⚙",
-  text: "New Phyrexia: the first time each turn a nontoken creature dies, its controller creates a 1/1 Myr out of what's left (you too).",
-  script: whenever(`${DIES} | ValidCard$ Creature.nonToken | ActivationLimit$ 1`, token(MYR, 1, "TriggeredCardController"), "The first time each turn a nontoken creature dies, its controller creates a 1/1 colorless Myr artifact creature token."),
+  text: "New Phyrexia: the first time each turn one of a player's nontoken creatures dies, that player creates a 1/1 Myr out of what's left (you too).",
+  everySeat: true,
+  script: whenever(`${DIES} | ValidCard$ Creature.!token+YouCtrl | ActivationLimit$ 1`, token(MYR), "The first time each turn a nontoken creature you control dies, create a 1/1 colorless Myr artifact creature token."),
 };
 
 export const PHYREXIA_ELITE_RELICS: Relic[] = [

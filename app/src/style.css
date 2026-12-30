@@ -268,7 +268,10 @@ button.ph { border: 0; background: none; cursor: pointer; }
 .promptbar input[type="number"] { width: 64px; height: 28px; border-radius: 7px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text); padding: 0 6px; }
 .promptbar .assign { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; }
 .promptbar .buttons .btn { width: 100%; }
+.promptbar .msg b.ask-bad { color: #ff9185; } .promptbar .msg b.ask-pay { color: #ffbd6b; } .promptbar .msg b.ask-good { color: #a5ecb8; }
+.promptbar .msg .warn { color: #ffbd6b; font-weight: 600; }
 .promptbar .buttons .btn.primary { height: 48px; font-size: 15px; letter-spacing: .1em; text-transform: uppercase; }
+.promptbar .buttons .btn.primary.say { height: auto; min-height: 48px; padding: 6px 8px; white-space: normal; line-height: 1.2; text-transform: none; letter-spacing: .03em; }
 
 /* ---- my hand: a fan along the bottom edge ---------------------------------------------------------------------- */
 .hand { position: relative; z-index: 4; display: flex; justify-content: center; align-items: flex-start; padding-top: 12px; min-width: 0; }
@@ -330,6 +333,9 @@ button.ph { border: 0; background: none; cursor: pointer; }
 .perm.sick > .card { filter: saturate(.75) brightness(.88); }
 .perm.attacking { transform: translateY(-20px) scale(1.05); z-index: 2; }
 .half.them .perm.attacking { transform: scale(1.05); transform-origin: 50% 100%; } /* not down: the phase bar would cover its power and toughness */
+/* attackers are tapped (vigilance aside), and look it */
+.perm.attacking.tapped { transform: translateY(-20px) rotate(90deg) scale(1.05); }
+.half.them .perm.attacking.tapped { transform: rotate(90deg) scale(1.05); transform-origin: 50% 50%; }
 .perm.attacking > .card { box-shadow: 0 0 0 2px var(--danger), 0 8px 22px rgba(239, 107, 95, .5); }
 .perm.targeted > .card, .att-card.targeted > .card { box-shadow: 0 0 0 3px var(--danger), 0 0 22px rgba(239, 107, 95, .6); }
 .perm.targeted.own > .card, .att-card.targeted.own > .card { box-shadow: 0 0 0 3px var(--them), 0 0 22px rgba(143, 184, 238, .55); }
@@ -376,6 +382,21 @@ button.ph { border: 0; background: none; cursor: pointer; }
 .modal.modal .box.shown { pointer-events: none; } /* a passing note: clicks reach the cards under it */
 .chosen::after { content: "✓"; position: absolute; z-index: 6; left: 50%; top: 38%; width: 34px; height: 34px; margin: -17px 0 0 -17px; display: grid; place-items: center; border-radius: 50%; background: var(--gold); color: #1a1206; font: 700 20px/1 var(--display); box-shadow: 0 2px 10px rgba(0, 0, 0, .7); pointer-events: none; }
 .target-ok > .card { box-shadow: 0 0 0 2px var(--ok), 0 0 16px rgba(111, 220, 140, .5); cursor: crosshair; }
+/* what the choice does to a card: red = harm, orange = a price you pay, green = good for it. Your own cards in reach of a harmful spell are dim */
+.target-ok.ask-bad > .card { box-shadow: 0 0 0 2px #ff6f61, 0 0 16px rgba(255, 111, 97, .55); }
+.target-ok.ask-pay > .card { box-shadow: 0 0 0 2px #ffab45, 0 0 16px rgba(255, 171, 69, .55); }
+.target-ok.ask-own > .card { box-shadow: 0 0 0 1px rgba(255, 111, 97, .5); }
+.plate.target-ok.ask-bad { box-shadow: 0 0 0 2px #ff6f61, 0 0 18px rgba(255, 111, 97, .45); }
+.plate.target-ok.ask-own { box-shadow: 0 0 0 1px rgba(255, 111, 97, .5); }
+[data-aim] { --aim: #58c77a; } [data-aim][data-tone="bad"] { --aim: #ef5a4c; } [data-aim][data-tone="pay"] { --aim: #f09a2e; }
+[data-aim] > .card, .plate[data-aim] { box-shadow: 0 0 0 3px var(--aim), 0 0 24px var(--aim) !important; }
+.perm[data-aim]::before, .att-card[data-aim]::before, .plate[data-aim]::before, .hc[data-aim]::before {
+  content: attr(data-aim); position: absolute; z-index: 7; left: 50%; top: 76%; translate: -50% -50%; padding: 2px 9px; border-radius: 7px; pointer-events: none; white-space: nowrap;
+  font: 700 13px/18px var(--display); letter-spacing: .04em; color: #fff; background: color-mix(in srgb, var(--aim) 72%, #000); border: 1px solid #fff8; box-shadow: 0 2px 10px #000b;
+}
+.perm.tapped[data-aim]::before { left: 76%; top: 50%; rotate: -90deg; } /* below the arrow's tip, tapped or not */
+.perm.tapped .badge.pt { rotate: -90deg; }
+.perm[data-aim].chosen::after, .hc[data-aim] .chosen::after { display: none; }
 
 /* floating life change */
 .fx { position: fixed; inset: 0; pointer-events: none; z-index: 45; }
