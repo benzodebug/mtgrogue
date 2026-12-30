@@ -11,7 +11,7 @@
 export interface Relic {
   id: string;
   name: string; // also the Forge card name: must be unique and not a real card's name (checked for RELICS.md)
-  rarity: "C" | "U" | "R" | "S"; // S = starter
+  rarity: "C" | "U" | "R" | "L" | "X" | "S"; // L = legendary, X = cursed (helps and hurts), S = starter
   text: string; // what the player reads
   /** Where it comes from: an elite or a boss reward (shown on the reveal and the chip). */
   tier?: "elite" | "boss";
@@ -27,8 +27,17 @@ export interface Relic {
   setup?: string[];
   /** Forge card-script lines for effects during the duel (static abilities, triggers…), without Name/ManaCost/Types. */
   script?: string[];
-  /** Shops only sell it to a deck with 3+ cards whose type or text matches this (a regular expression, lower case). */
+  /** Only found by a deck with 3+ cards that match this (a regular expression, lower case): their type, their text and some
+   *  marks (relicFits, rewards.ts): #w #u #b #r #g for the colours, #multi, #colorless, #power4 (creatures of
+   *  power 4 or more), #big (creatures of mana value 5 or more). */
   needs?: string;
+  /** Earns gold in duels: a GOLD counter on it is 1 gold if the duel is won, this many at most. */
+  pays?: number;
+  /** Gone for the rest of the run once it has a CHARGE counter (it has done its one job). */
+  breaks?: boolean;
+  /** Won duels pay this many times the gold; card rewards offer this many cards fewer. */
+  goldFactor?: number;
+  fewerCards?: number;
   /** A boss curse (works against the player), not a relic. */
   curse?: boolean;
   /** What kind of thing it is on the table: a relic (default), a plane's modifier, or an enemy's signature ability. */
@@ -247,6 +256,10 @@ const SEAT_NAMES = ["Roguewalker Seat of the Wanderer", "Roguewalker Seat of the
 export const isSeatCard = (name: string) => SEAT_NAMES.includes(name);
 // Planes bring their own relics, curses, modifiers and enemy signatures (planes/*.ts); they register here so the
 // table and the run can find any of them by id or name.
+/** What the player reads as its rarity (the bosses' relics are the legendary ones). */
+export const relicRarity = (r: Relic) => (r.curse || r.kind === "plane" || r.kind === "signature" ? "" : r.tier === "boss" ? "Legendary" : { C: "Common", U: "Uncommon", R: "Rare", L: "Legendary", X: "Cursed", S: "Starter" }[r.rarity]);
+/** The colour of its rim (style.css). */
+export const relicTone = (r: Relic) => { const x = relicRarity(r); return x ? `ra-${x.toLowerCase()}` : ""; };
 const REGISTRY = new Map<string, Relic>();
 export function registerRelics(list: Relic[]) { for (const r of list) REGISTRY.set(r.id, r); }
 registerRelics([...Object.values(RELICS), ...Object.values(CURSES)]);
@@ -267,6 +280,17 @@ const frame = (path: string, body: string) => `${path}\0${body}\0`;
 function relicScript(r: Relic) {
   return ["Name:" + r.name, "ManaCost:no cost", "Types:Artifact", ...(r.script ?? []), "Oracle:" + r.text].join("\n");
 }
+/** Tokens that Forge has no script for; the engine takes ours like its own. */
+const TOKENS: Record<string, string[]> = {
+  rw_g_1_1_wolf: ["Name:Wolf Token", "ManaCost:no cost", "Colors:green", "Types:Creature Wolf", "PT:1/1", "Oracle:"],
+  rw_b_1_1_spirit: ["Name:Spirit Token", "ManaCost:no cost", "Colors:black", "Types:Creature Spirit", "PT:1/1", "Oracle:"],
+  rw_c_2_2_elemental: ["Name:Elemental Token", "ManaCost:no cost", "Types:Creature Elemental", "PT:2/2", "Oracle:"],
+  rw_g_1_1_elemental: ["Name:Elemental Token", "ManaCost:no cost", "Colors:green", "Types:Creature Elemental", "PT:1/1", "Oracle:"],
+  rw_c_3_2_eldrazi: ["Name:Eldrazi Token", "ManaCost:no cost", "Types:Creature Eldrazi", "PT:3/2", "Oracle:"],
+  rw_g_1_1_dinosaur: ["Name:Dinosaur Token", "ManaCost:no cost", "Colors:green", "Types:Creature Dinosaur", "PT:1/1", "Oracle:"],
+  rw_c_1_1_a_golem: ["Name:Golem Token", "ManaCost:no cost", "Types:Artifact Creature Golem", "PT:1/1", "Oracle:"],
+  rw_c_1_1_e_spirit: ["Name:Spirit Token", "ManaCost:no cost", "Types:Enchantment Creature Spirit", "PT:1/1", "Oracle:"],
+};
 const LAND_IN_PLAY = "DB$ ChangeZone | Origin$ Library | Destination$ Battlefield | ChangeType$ Land.Basic+YouOwn | ChangeNum$ 1";
 /**
  * The AI holds back too much on its own, so rules on its seat make it press: a creature that can't block always attacks, and so does
@@ -330,6 +354,7 @@ export function seatSetup(loadouts: Loadout[]) {
   const frames =
     seats.map((s) => frame(fileOf(s.seat), seatScript(s.seat, s.life, s.relics, s.healTo, s.openingCards, s.openingLand, s.press, s.openingCreatures))).join("") +
     all.map((r) => frame(fileOf(r.name), relicScript(r))).join("") +
+    Object.entries(TOKENS).map(([id, lines]) => frame(`res/tokenscripts/${id}.txt`, lines.join("\n"))).join("") +
     frame("res/editions/Roguewalker Relics.txt", edition);
   const commanders = seats.map((s) => [s.seat, ...s.relics.map((r) => r.name)].map((name) => ({ identity: { name }, count: 1 })));
   return { frames, commanders };

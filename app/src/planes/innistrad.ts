@@ -2,7 +2,9 @@
 // death triggers and life manipulation. Enemy decks are real Innistrad-block cards (Forge plays them all,
 // test/support-check.ts). Relic, curse, modifier and ability names are our own (checked against Scryfall and the
 // original game's content, 2026-12-28); event texts are our own.
+import { INNISTRAD_CURSED_EVENTS } from "./cursed-events.ts";
 import type { Plane, Enemy, GameEvent, RewardConfig, EventCtx, PlaneRewards, Environment } from "./types.ts";
+import { INNISTRAD_RELICS, INNISTRAD_ELITE_RELICS, INNISTRAD_CURSED_RELICS, GRISELBRAND_RELICS, INNISTRAD_RETIRED_RELICS } from "./innistrad-relics.ts";
 import { MORE_EVENTS, alreadyCursed } from "./innistrad-events.ts";
 import { RELICS, type Relic } from "../relics.ts";
 import type { Decklist } from "../decks.ts";
@@ -24,87 +26,6 @@ const CRIMSON_MOON: Relic = {
     "S:Mode$ Continuous | Affected$ Creature.Vampire | AddPower$ 1 | EffectZone$ Command | Description$ All Vampires get +1/+0.",
   ],
 };
-
-// Elite relics: every elite victory gives one (never from events or shops).
-export const INNISTRAD_ELITE_RELICS: Relic[] = [
-  {
-    id: "bloodstained_sigil", name: "Bloodstained Sigil", rarity: "R", tier: "elite", glyph: "⚱",
-    text: "Vampires you control get +1/+0 and have lifelink.",
-    script: ["S:Mode$ Continuous | Affected$ Creature.Vampire+YouCtrl | AddPower$ 1 | AddKeyword$ Lifelink | EffectZone$ Command | Description$ Vampires you control get +1/+0 and have lifelink."],
-  },
-  {
-    id: "necromantic_grimoire", name: "Necromantic Grimoire", rarity: "R", tier: "elite", glyph: "✠",
-    text: "At the beginning of your end step, if a creature died this turn, draw a card.",
-    script: [
-      "T:Mode$ Phase | Phase$ End of Turn | ValidPlayer$ You | TriggerZones$ Command | CheckSVar$ X | SVarCompare$ GE1 | Execute$ TrigDraw | TriggerDescription$ At the beginning of your end step, if a creature died this turn, draw a card.",
-      "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1",
-      "SVar:X:Count$Morbid.1.0",
-    ],
-  },
-  {
-    id: "howlmoon_totem", name: "Howlmoon Totem", rarity: "R", tier: "elite", glyph: "☽",
-    text: "Whenever a creature you control transforms, put a +1/+1 counter on it and you gain 2 life.",
-    script: [
-      "T:Mode$ Transformed | ValidCard$ Creature.YouCtrl | TriggerZones$ Command | Execute$ TrigGrow | TriggerDescription$ Whenever a creature you control transforms, put a +1/+1 counter on it and you gain 2 life.",
-      "SVar:TrigGrow:DB$ PutCounter | Defined$ TriggeredCard | CounterType$ P1P1 | CounterNum$ 1 | SubAbility$ DBGain",
-      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 2",
-    ],
-  },
-  {
-    id: "cathars_oath", name: "Cathar's Oath", rarity: "R", tier: "elite", glyph: "✙",
-    text: "Humans you control get +1/+1.",
-    script: ["S:Mode$ Continuous | Affected$ Creature.Human+YouCtrl | AddPower$ 1 | AddToughness$ 1 | EffectZone$ Command | Description$ Humans you control get +1/+1."],
-  },
-];
-
-// Boss relics (per boss): every boss victory gives one; they shape the rest of the run.
-export const GRISELBRAND_RELICS: Relic[] = [
-  {
-    id: "demonlord_ledger", name: "Ledger of the Demonlord", rarity: "R", tier: "boss", glyph: "⛧",
-    text: "At the beginning of your upkeep, if you have 10 or more life, you may pay 2 life. If you do, draw a card.",
-    script: [
-      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | CheckSVar$ X | SVarCompare$ GE10 | OptionalDecider$ You | Execute$ TrigDraw | TriggerDescription$ At the beginning of your upkeep, if you have 10 or more life, you may pay 2 life. If you do, draw a card.",
-      "SVar:TrigDraw:AB$ Draw | Cost$ PayLife<2> | Defined$ You | NumCards$ 1",
-      "SVar:X:Count$YourLifeTotal",
-    ],
-  },
-  {
-    id: "helvault_shard", name: "Shard of the Helvault", rarity: "R", tier: "boss", glyph: "◈", maxLife: 5, startLife: 2,
-    text: "Your maximum life for the rest of the run is 5 higher, and you start each duel with 2 more life.",
-  },
-  {
-    id: "gravecallers_bell", name: "Gravecaller's Bell", rarity: "R", tier: "boss", glyph: "🔔",
-    text: "Whenever a nontoken creature you control dies, create a tapped 2/2 black Zombie creature token.",
-    script: [
-      "T:Mode$ ChangesZone | Origin$ Battlefield | Destination$ Graveyard | ValidCard$ Creature.nonToken+YouCtrl | TriggerZones$ Command | Execute$ TrigRise | TriggerDescription$ Whenever a nontoken creature you control dies, create a tapped 2/2 black Zombie creature token.",
-      "SVar:TrigRise:DB$ Token | TokenAmount$ 1 | TokenScript$ b_2_2_zombie | TokenOwner$ You | TokenTapped$ True",
-    ],
-  },
-];
-
-// Ordinary relics: events and shops.
-export const INNISTRAD_RELICS: Relic[] = [
-  {
-    id: "cursed_reliquary", name: "Cursed Reliquary", rarity: "U", needs: "sacrifice (a|an|another|two|x) ", glyph: "⚰",
-    text: "Whenever you sacrifice a creature, each opponent loses 1 life and you gain 1 life.",
-    script: [
-      "T:Mode$ Sacrificed | ValidCard$ Creature.YouCtrl | ValidPlayer$ You | TriggerZones$ Command | Execute$ TrigDrain | TriggerDescription$ Whenever you sacrifice a creature, each opponent loses 1 life and you gain 1 life.",
-      "SVar:TrigDrain:DB$ LoseLife | Defined$ Opponent | LifeAmount$ 1 | SubAbility$ DBGain",
-      "SVar:DBGain:DB$ GainLife | Defined$ You | LifeAmount$ 1",
-    ],
-  },
-  {
-    id: "moonsilver_charm", name: "Moonsilver Charm", rarity: "U", needs: "werewolf|wolf", glyph: "◐",
-    text: "Werewolves and Wolves you control get +1/+1.",
-    script: ["S:Mode$ Continuous | Affected$ Creature.Werewolf+YouCtrl,Creature.Wolf+YouCtrl | AddPower$ 1 | AddToughness$ 1 | EffectZone$ Command | Description$ Werewolves and Wolves you control get +1/+1."],
-  },
-  {
-    id: "gravedust_pouch", name: "Gravedust Pouch", rarity: "U", needs: "zombie", glyph: "☗",
-    text: "Zombies you control get +1/+0.",
-    script: ["S:Mode$ Continuous | Affected$ Creature.Zombie+YouCtrl | AddPower$ 1 | EffectZone$ Command | Description$ Zombies you control get +1/+0."],
-  },
-];
-const relic = (id: string) => INNISTRAD_RELICS.find((r) => r.id === id)!;
 
 export const INNISTRAD_CURSES: Relic[] = [
   { id: "graveyard_chill", name: "Graveyard Chill", rarity: "C", curse: true, glyph: "❄", startLife: -2, text: "Curse: you start each duel with 2 less life." },
@@ -395,8 +316,8 @@ export const INNISTRAD: Plane = {
   commonEnemies: COMMONS,
   eliteEnemies: ELITES,
   bosses: BOSSES,
-  events: [...EVENTS, ...MORE_EVENTS],
-  relicPool: INNISTRAD_RELICS,
+  events: [...EVENTS, ...MORE_EVENTS, ...INNISTRAD_CURSED_EVENTS],
+  relicPool: INNISTRAD_RELICS, cursedRelics: INNISTRAD_CURSED_RELICS,
   rewards: REWARDS,
   shop: {
     title: "The Last Lantern",
@@ -411,5 +332,4 @@ export const INNISTRAD: Plane = {
   modifier: CRIMSON_MOON,
   ease: { first: { lifeDelta: -6, cutCards: 5 }, common: { lifeDelta: -4, cutCards: 4 }, elite: { lifeDelta: -4, cutCards: 0 }, boss: { lifeDelta: 0, cutCards: 0 } }, // the boss's own deck is made for the first plane
 };
-export const INNISTRAD_EXTRA_RELICS = [...INNISTRAD_ELITE_RELICS, ...GRISELBRAND_RELICS, CRIMSON_MOON, VOLDAREN_FEAST, MIKAEUS_BLESSING, DEMONLORD_PACT, ...INNISTRAD_CURSES];
-export { relic as innistradRelic };
+export const INNISTRAD_EXTRA_RELICS = [...INNISTRAD_ELITE_RELICS, ...GRISELBRAND_RELICS, ...INNISTRAD_RETIRED_RELICS, CRIMSON_MOON, VOLDAREN_FEAST, MIKAEUS_BLESSING, DEMONLORD_PACT, ...INNISTRAD_CURSES];

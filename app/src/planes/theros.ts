@@ -1,9 +1,11 @@
 // THEROS, the other first plane: heroes, monsters, and gods who watch both. Enemy decks are real Theros-block cards (THS,
 // BNG, JOU). Relic, curse, modifier and ability names and all texts are our own (checked against Scryfall, 2026-12-29).
+import { THEROS_CURSED_EVENTS } from "./cursed-events.ts";
 import type { Plane, Enemy, PlaneRewards, Environment } from "./types.ts";
+import { THEROS_RELICS, THEROS_ELITE_RELICS, THEROS_CURSED_RELICS, REVEL_RELICS } from "./theros-relics.ts";
 import { THEROS_EVENTS } from "./theros-events.ts";
 import { RELICS, type Relic } from "../relics.ts";
-import { deck, COMMON, ELITE, BOSS, STEPS, ACT_EASE, CURATED, packs, always, whenever, cheaper, secondPhase, DIES, token } from "./plane-kit.ts";
+import { deck, COMMON, ELITE, BOSS, STEPS, ACT_EASE, CURATED, packs, whenever, secondPhase, DIES, token } from "./plane-kit.ts";
 
 const P = "theros";
 
@@ -15,35 +17,6 @@ const LONE_HERO: Relic = {
     "SVar:TrigGlory:DB$ Pump | Defined$ TriggeredAttackerLKICopy | NumAtt$ +1 | NumDef$ +1",
   ],
 };
-
-export const THEROS_ELITE_RELICS: Relic[] = [
-  { id: "akros_spearhead", name: "Spearhead of Akros", rarity: "R", tier: "elite", glyph: "➶", text: "Creatures you control get +1/+0.",
-    script: always("Creature.YouCtrl", "AddPower$ 1", "Creatures you control get +1/+0.") },
-  { id: "meletis_aegis", name: "Aegis of Meletis", rarity: "R", tier: "elite", glyph: "⛨", text: "Creatures you control get +0/+2.",
-    script: always("Creature.YouCtrl", "AddToughness$ 2", "Creatures you control get +0/+2.") },
-  { id: "oracles_tripod", name: "The Oracle's Tripod", rarity: "R", tier: "elite", glyph: "⚱", text: "At the beginning of your upkeep, scry 1. Whenever you cast an enchantment spell, draw a card.",
-    script: [...whenever("Mode$ SpellCast | ValidCard$ Enchantment | ValidActivatingPlayer$ You", "DB$ Draw | Defined$ You | NumCards$ 1", "Whenever you cast an enchantment spell, draw a card."),
-      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ TrigScry | TriggerDescription$ At the beginning of your upkeep, scry 1.",
-      "SVar:TrigScry:DB$ Scry | ScryNum$ 1 | Defined$ You"] },
-  { id: "ferrymans_coin", name: "The Ferryman's Coin", rarity: "R", tier: "elite", glyph: "◉", text: "Whenever a creature you control dies, you gain 2 life.",
-    script: whenever(`${DIES} | ValidCard$ Creature.YouCtrl`, "DB$ GainLife | Defined$ You | LifeAmount$ 2", "Whenever a creature you control dies, you gain 2 life.") },
-];
-
-export const REVEL_RELICS: Relic[] = [
-  { id: "revel_mask", name: "Mask of the Last Revel", rarity: "R", tier: "boss", glyph: "☻", text: "At the beginning of combat on your turn, target creature you control gets +2/+2 until end of turn.",
-    script: whenever("Mode$ Phase | Phase$ BeginCombat | ValidPlayer$ You", "DB$ Pump | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | NumAtt$ +2 | NumDef$ +2", "At the beginning of combat on your turn, target creature you control gets +2/+2 until end of turn.") },
-  { id: "satyr_pipes", name: "Pipes of the Old Satyr", rarity: "R", tier: "boss", glyph: "♫", text: "You start each duel with a 2/2 Satyr with haste.",
-    setup: [token("rg_2_2_satyr_haste")] },
-  { id: "nyx_mantle", name: "Mantle Woven from Nyx", rarity: "R", tier: "boss", glyph: "✧", maxLife: 5, text: "Your maximum life is 5 higher. Enchantment spells you cast cost {1} less.",
-    script: cheaper("Enchantment", 1, "Enchantment spells you cast cost {1} less.") },
-];
-
-export const THEROS_RELICS: Relic[] = [
-  { id: "hoplite_greaves", name: "Hand-Me-Down Greaves", rarity: "C", glyph: "⌂", text: "You start each duel with a 1/1 white Soldier.", setup: [token("w_1_1_soldier")] },
-  { id: "honeyed_wine", name: "Jar of Honeyed Wine", rarity: "C", glyph: "⚗", startLife: 4, text: "You start each duel with 4 extra life." },
-  { id: "weavers_shuttle", name: "The Weaver's Shuttle", rarity: "U", glyph: "⌘", needs: "enchant creature|bestow", text: "Enchanted creatures you control get +1/+1.",
-    script: always("Creature.YouCtrl+enchanted", "AddPower$ 1 | AddToughness$ 1", "Enchanted creatures you control get +1/+1.") },
-];
 
 export const THEROS_CURSES: Relic[] = [
   { id: "ferrymans_due", name: "The Ferryman's Due", rarity: "C", curse: true, glyph: "☠", text: "Curse: whenever a creature you control dies, you lose 1 life.",
@@ -164,7 +137,7 @@ export const THEROS: Plane = {
   description: "White cities above a dark blue sea, and a night sky in which the gods can be seen walking about. They grant favours, take offence, and place bets. A hero is anyone who's still standing afterwards.",
   themes: ["heroes", "enchantments", "gods", "monsters", "combat"],
   art: { name: "Nykthos, Shrine to Nyx", set: "THS" }, cardSets: ["THS", "BNG", "JOU"], band: 1, steps: STEPS,
-  commonEnemies: COMMONS, eliteEnemies: ELITES, bosses: BOSSES, events: THEROS_EVENTS, relicPool: THEROS_RELICS, rewards: REWARDS,
+  commonEnemies: COMMONS, eliteEnemies: ELITES, bosses: BOSSES, events: [...THEROS_EVENTS, ...THEROS_CURSED_EVENTS], relicPool: THEROS_RELICS, cursedRelics: THEROS_CURSED_RELICS, rewards: REWARDS,
   shop: {
     title: "The Harbour Stall", art: { name: "Traveling Philosopher", set: "THS" },
     greeting: "\"What is a price, really? A question. And what is a good question worth? In your case, about forty gold.\"",

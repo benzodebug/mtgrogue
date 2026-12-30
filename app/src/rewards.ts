@@ -273,9 +273,9 @@ export function bossOffer(o: RewardCtx & { boss: BossCards; count?: number }, rn
   return out;
 }
 
-/** A relic from a pool that the run doesn't have yet (null if it has them all). */
-export function pickRelic(pool: Relic[], owned: string[], rnd: Rnd): Relic | null {
-  const left = pool.filter((r) => !owned.includes(r.id));
+/** A relic from a pool that the run doesn't have yet, one the deck can use if there is any (null if it has them all). */
+export function pickRelic(pool: Relic[], owned: string[], rnd: Rnd, deck?: Map<string, number>): Relic | null {
+  const all = pool.filter((r) => !owned.includes(r.id)), fit = deck ? all.filter((r) => relicFits(r, deck)) : all, left = fit.length ? fit : all;
   return left.length ? left[Math.floor(rnd() * left.length)] : null;
 }
 
@@ -285,7 +285,18 @@ export function priceOf(name: string): number {
   const rarity = c?.rarity === "M" ? 20 : c?.rarity === "R" ? 10 : 0;
   return Math.round((8 + powerOf(name) * 7 + rarity) / 5) * 5;
 }
-export const relicPrice = (rarity: string) => (rarity === "R" ? 120 : rarity === "U" ? 90 : 70);
+export const relicPrice = (rarity: string) => ({ L: 180, R: 120, U: 90, X: 50 }[rarity] ?? 70);
+/** Whether this deck can use the relic (Relic.needs). */
+export function relicFits(x: Relic, deck: Map<string, number>): boolean {
+  if (!x.needs) return true;
+  const re = new RegExp(x.needs);
+  let n = 0;
+  for (const [name, k] of deck) {
+    const c = cardInfo(name);
+    if (c && !isBasic(name) && re.test([c.type, c.text, c.colors.map((q) => "#" + q).join(" "), c.colors.length > 1 ? "#multi" : "", !c.colors.length && !/Land/.test(c.type) ? "#colorless" : "", Number(c.power) >= 4 ? "#power4" : "", c.power != null && c.cmc >= 5 ? "#big" : ""].join("\n").toLowerCase())) n += k;
+  }
+  return n >= 3;
+}
 
 /** Trade-up: a stronger card of the same colour (and the same kind when there is one). */
 export function upgradeOf(name: string, plane: Plane, rnd: Rnd): string | null {

@@ -6,7 +6,7 @@
 //   choice, or an event.
 import { imageByName, artCrop, relicPic } from "./cardimg.ts";
 import { cardInfo, powerOf, total, majorType, RARITY_NAMES, isBasic } from "./cards.ts";
-import { relicById, relicsIn, type Relic } from "./relics.ts";
+import { relicById, relicsIn, relicRarity, relicTone, type Relic } from "./relics.ts";
 import { CHARACTERS } from "./characters.ts";
 import { planeById, enemyById, PLANES_PER_RUN, type Plane, type Enemy } from "./planes/index.ts";
 import type { StepKind, RewardConfig } from "./planes/types.ts";
@@ -101,7 +101,7 @@ export class RunScreen {
   }
 
   private relicChip(x: Relic, kind: "relic" | "curse" | "plane" | "signature") {
-    return `<span class="rchip k-${kind}" title="${esc(x.name)}: ${esc(x.text)}"><i>${esc(x.glyph)}${relicPic(x.id)}</i><b>${esc(x.name)}</b></span>`;
+    return `<span class="rchip k-${kind} ${relicTone(x)}" title="${esc(x.name)}${relicRarity(x) ? ` (${relicRarity(x)})` : ""}: ${esc(x.text)}"><i>${esc(x.glyph)}${relicPic(x.id)}</i><b>${esc(x.name)}</b></span>`;
   }
 
   // ---- the plane's path -------------------------------------------------------------------------------------------
@@ -165,7 +165,7 @@ export class RunScreen {
   }
 
   private relicCardHtml(x: Relic, tag: string) {
-    return `<div class="relic-card ${x.kind === "plane" ? "plane" : ""}"><div class="medal">${esc(x.glyph)}${relicPic(x.id)}</div><div><span class="tag">${esc(tag)}</span><b>${esc(x.name)}</b><p>${esc(x.text)}</p></div></div>`;
+    return `<div class="relic-card ${x.kind === "plane" ? "plane" : relicTone(x)}"><div class="medal">${esc(x.glyph)}${relicPic(x.id)}</div><div><span class="tag">${esc(tag)}</span><b>${esc(x.name)}</b><p>${esc(x.text)}</p></div></div>`;
   }
 
   private choiceHtml(r: Run) {
@@ -200,7 +200,7 @@ export class RunScreen {
     const ev = eventOf(r)!;
     const art = artCrop(ev.art.name, ev.art.set);
     // a relic or curse a choice gives is shown with it (what it does, before you commit)
-    const preview = (detail: string) => relicsIn(detail).map((x) => `<span class="ch-relic ${x.curse ? "curse" : ""}"><i class="medal">${esc(x.glyph)}${relicPic(x.id)}</i><span><b>${esc(x.name)}</b><small>${esc(/^curse\b/i.test(x.text) ? x.text : `${x.curse ? "Curse" : "Relic"}: ${x.text}`)}</small></span></span>`).join("");
+    const preview = (detail: string) => relicsIn(detail).map((x) => `<span class="ch-relic ${x.curse ? "curse" : relicTone(x)}"><i class="medal">${esc(x.glyph)}${relicPic(x.id)}</i><span><b>${esc(x.name)}</b><small>${esc(/^curse\b/i.test(x.text) ? x.text : `${x.curse ? "Curse" : `${relicRarity(x)} relic`}: ${x.text}`)}</small></span></span>`).join("");
     const choices = eventChoices(r).map((c) => `<button class="choice" data-run="choose" data-id="${esc(c.id)}" ${c.blocked ? "disabled" : ""}>
         <b>${esc(c.label)}</b><span>${esc(c.detail)}</span>${preview(c.detail)}${c.blocked ? `<em>${esc(c.blocked)}</em>` : ""}</button>`).join("");
     return `<div class="event">
@@ -267,8 +267,8 @@ export class RunScreen {
         if (!x) return `<div class="panel-card"><p>…</p><div class="sel-buttons one"><button class="btn primary big" data-run="ackRelic">Continue</button></div></div>`;
         const from = enemyById(h.from);
         const tag = h.tier === "boss" ? "Boss relic" : h.tier === "elite" ? "Elite relic" : "Relic";
-        return `<div class="panel-card relic-reveal t-${h.tier}">
-          <span class="tag">${tag}</span>
+        return `<div class="panel-card relic-reveal t-${h.tier} ${relicTone(x)}">
+          <span class="tag">${tag} · <b class="rarity">${relicRarity(x)}</b></span>
           <div class="rr-stage"><i class="rr-rays"></i><div class="medal rr-medal">${esc(x.glyph)}${relicPic(x.id)}</div></div>
           <h2>${esc(x.name)}</h2>
           <p class="rr-text">${esc(x.text)}</p>
@@ -296,7 +296,7 @@ export class RunScreen {
           <h2>${esc(h.title)}</h2><p>You have <b>◉ ${r.gold} gold</b>.</p>
           <div class="shop-cards">${cards}</div>
           <div class="shop-extra">
-            ${rl ? `<div class="shop-relic ${rel.sold ? "sold" : ""}">${this.relicCardHtml(rl, "Relic")}${this.priceBtn(r, "buyRelic", rel.price, rel.sold, `data-id="${esc(rel.id)}"`)}</div>` : ""}
+            ${rl ? `<div class="shop-relic ${rel.sold ? "sold" : ""}">${this.relicCardHtml(rl, `${relicRarity(rl)} relic`)}${this.priceBtn(r, "buyRelic", rel.price, rel.sold, `data-id="${esc(rel.id)}"`)}</div>` : ""}
             ${h.removal != null ? `<div class="shop-relic"><div class="relic-card"><div class="medal">✂${relicPic("service_remove")}</div><div><span class="tag">Service</span><b>Take a card off your hands</b><p>Remove a card from your collection.</p></div></div><button class="btn small" data-run="buyRemoval" ${r.gold < h.removal ? "disabled" : ""}>◉ ${h.removal}</button></div>` : ""}
           </div>
           <div class="sel-buttons one"><button class="btn primary big" data-run="leaveShop">Leave the shop</button></div>
@@ -316,13 +316,13 @@ export class RunScreen {
   }
   private shopHtml(r: Run, p: Plane, h: Extract<Pending, { kind: "shop" }>, f: ShopFull, cards: string) {
     const art = artCrop(p.shop.art.name, p.shop.art.set);
-    const row = (icon: string, name: string, text: string, btn: string, sold = false) => `<div class="ware ${sold ? "sold" : ""}">${icon}<div><b>${esc(name)}</b><p>${esc(text)}</p></div>${btn}</div>`;
-    const medal = (g: string, id: string) => `<div class="medal">${esc(g)}${relicPic(id)}</div>`;
+    const row = (icon: string, name: string, text: string, btn: string, sold = false, note = "") => `<div class="ware ${sold ? "sold" : ""}">${icon}<div><b>${esc(name)}</b>${note}<p>${esc(text)}</p></div>${btn}</div>`;
+    const medal = (g: string, id: string, tone = "") => `<div class="medal ${tone}">${esc(g)}${relicPic(id)}</div>`;
     const packs = f.packs.map((x) => {
       const cfg = p.rewards.packs[x.tier], a = artCrop(cfg.art.name, cfg.art.set);
       return row(`<span class="ware-pack t-${x.tier}">${a ? `<img src="${esc(a)}" alt="">` : ""}</span>`, cfg.name, cfg.blurb, this.priceBtn(r, "buyPack", x.price, x.sold, `data-id="${x.tier}"`), x.sold);
     }).join("");
-    const relics = h.relics.map((x) => { const rl = relicById(x.id); return rl ? row(medal(rl.glyph, rl.id), rl.name, rl.text, this.priceBtn(r, "buyRelic", x.price, x.sold, `data-id="${esc(x.id)}"`), x.sold) : ""; }).join("");
+    const relics = h.relics.map((x) => { const rl = relicById(x.id); return rl ? row(medal(rl.glyph, rl.id, relicTone(rl)), rl.name, rl.text, this.priceBtn(r, "buyRelic", x.price, x.sold, `data-id="${esc(x.id)}"`), x.sold, `<i class="rarity ${relicTone(rl)}">${relicRarity(rl)}</i>`) : ""; }).join("");
     const full = r.life >= r.maxLife;
     const heal = row(medal("♥", "service_heal"), p.shop.remedy.name, full && !f.heal.sold ? "You're at full life." : `Heal ${f.heal.life}. ${p.shop.remedy.text}`,
       full && !f.heal.sold ? `<button class="btn small price" disabled>◉ ${f.heal.price}</button>` : this.priceBtn(r, "buyHeal", f.heal.price, f.heal.sold), f.heal.sold);
@@ -338,7 +338,8 @@ export class RunScreen {
       <div class="shop-wares">
         <div class="shop-row"><span class="tag">Cards</span><button class="btn small" data-run="reroll" ${r.gold < f.reroll ? "disabled" : ""}>Show me others · ◉ ${f.reroll}</button></div>
         <div class="shop-cards">${cards}</div>
-        <div class="ware-grid"><div><span class="tag">Boosters</span>${packs}</div><div><span class="tag">Relics</span>${relics || `<p class="hint">You own every relic on this shelf.</p>`}</div><div><span class="tag">Services</span>${heal}${sell}</div></div>
+        <span class="tag">Relics</span><div class="ware-row relics">${relics || `<p class="hint">You own every relic on this shelf.</p>`}</div>
+        <span class="tag">Boosters and services</span><div class="ware-row">${packs}${heal}${sell}</div>
       </div>
     </div>`;
   }

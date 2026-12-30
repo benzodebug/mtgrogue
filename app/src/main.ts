@@ -6,7 +6,7 @@ import type { CardView, GameViewDto, Prompt, PromptOutput, TargetRef, AvailableA
 import { Duel, isVisible, type LogEntry } from "./duel.ts";
 import { WHITE_TEST_DECK } from "./decks.ts";
 import { CHARACTERS, startingCards, type Character } from "./characters.ts";
-import { relicByName, startingLifeOf, type Loadout } from "./relics.ts";
+import { relicByName, relicRarity, relicTone, startingLifeOf, type Loadout } from "./relics.ts";
 import { START } from "./startpacks.ts";
 import { startZoom, setZoomMode, zoomMode, type ZoomMode } from "./zoom.ts";
 import { DeckScreen } from "./deckbuilder.ts";
@@ -666,7 +666,8 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
   const relicCards = duel.relicCards(p.id);
   const relics = relicCards.map((c) => {
     const r = relicByName(c.identity.name);
-    return `<div class="relic ${r?.curse ? "curse" : ""} ${r?.kind ?? ""}" data-card="${esc(c.id)}" title="${esc(c.identity.name)}: ${esc(r?.text ?? c.text)}">${esc(r?.glyph ?? "✦")}${relicPic(r?.id)}</div>`;
+    const gold = r?.pays ? Object.entries(c.counters ?? {}).find(([k]) => /gold/i.test(k))?.[1] : 0;
+    return `<div class="relic ${r?.curse ? "curse" : ""} ${r?.kind ?? ""} ${r ? relicTone(r) : ""}" data-card="${esc(c.id)}" title="${esc(c.identity.name)}: ${esc(r?.text ?? c.text)}">${esc(r?.glyph ?? "✦")}${relicPic(r?.id)}${gold ? `<b class="purse">${gold}</b>` : ""}</div>`;
   }).join("");
   return `<div class="plate ${side}${active} ${mate ? "mate" : ""} ${tgt}" data-player="${esc(p.id)}">
     <div class="avatar">${art ? `<img src="${esc(art)}" alt="">` : `<span>☀</span>`}</div>
@@ -1112,7 +1113,7 @@ function renderPreview() {
   queueMicrotask(placePreview);
   const relic = relicByName(c.identity.name);
   if (relic) {
-    el.innerHTML = `<div class="relic-card big ${relic.curse ? "curse" : relic.kind === "plane" ? "plane" : relic.kind === "signature" ? "sig" : ""}"><div class="medal">${esc(relic.glyph)}${relicPic(relic.id)}</div><div><span class="tag">${relic.curse ? "Curse" : relic.kind === "plane" ? "This plane" : relic.kind === "signature" ? "Signature ability" : "Relic"}</span><b>${esc(relic.name)}</b><p>${esc(relic.text)}</p></div></div>`;
+    el.innerHTML = `<div class="relic-card big ${relic.curse ? "curse" : relic.kind === "plane" ? "plane" : relic.kind === "signature" ? "sig" : relicTone(relic)}"><div class="medal">${esc(relic.glyph)}${relicPic(relic.id)}</div><div><span class="tag">${relic.curse ? "Curse" : relic.kind === "plane" ? "This plane" : relic.kind === "signature" ? "Signature ability" : `${relicRarity(relic)} relic`}</span><b>${esc(relic.name)}</b><p>${esc(relic.text)}</p></div></div>`;
     return;
   }
   const kw = c.keywords.map((k) => { const e = explainKeyword(k); return e ? `<small><b>${esc(k)}</b>: ${esc(e)}</small>` : ""; }).filter(Boolean).join("<br>");
@@ -1376,8 +1377,10 @@ function scoreDuel() {
   const v = duel.view, r = run();
   if (!v?.gameOver || !ui.opponent || ui.duelScored || !r || !r.fight) return;
   ui.duelScored = true;
-  finishFight(r, v.winnerId === duel.me?.id, duel.me ? shownLife(duel.me) : 0);
+  finishFight(r, v.winnerId === duel.me?.id, duel.me ? shownLife(duel.me) : 0, relicMarks());
 }
+/** The counters on your relics (gold they earned, a charge once one is used up). */
+const relicMarks = () => Object.fromEntries(duel.relicCards(duel.me?.id).map((c) => [relicByName(c.identity.name)?.id ?? "", Object.fromEntries(Object.entries(c.counters ?? {}).map(([k, n]) => [k.toUpperCase(), Number(n)]))]));
 
 const runScreen = new RunScreen($("#runscreen"), {
   arrived: () => { showRun(); void preloadCards(planeImages(planeOf(run()!))).then(() => { if (ui.screen === "run") runScreen.render(); }).catch(() => {}); },

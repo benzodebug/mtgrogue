@@ -30,6 +30,8 @@ const MAKER: Record<string, { name: string; set: string }> = {
   "Djinn": { name: "Bottle of Suleiman", set: "ARN" },
   "Caribou": { name: "Caribou Range", set: "ICE" },
   "Camarid": { name: "Homarid Spawning Bed", set: "FEM" },
+  "Eldrazi": { name: "Ulamog's Crusher", set: "ROE" },
+  "Eldrazi Scion": { name: "Emrakul's Hatcher", set: "ROE" },
   "Tetravite": { name: "Tetravus", set: "ATQ" },
 };
 

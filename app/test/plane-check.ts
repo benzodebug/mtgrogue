@@ -63,7 +63,7 @@ for (const p of PLANES) {
   if (!rw.eliteRelics.length) fail(`${p.id}: no elite relics`);
   for (const rl of [...rw.eliteRelics, ...Object.values(rw.bossRelics).flat()]) {
     if (relicById(rl.id) !== rl) fail(`${p.id}: reward relic ${rl.id} not registered`);
-    if (!rl.script?.length && !rl.setup?.length && !rl.maxLife && !rl.startLife) fail(`${p.id}: relic ${rl.id} does nothing`);
+    if (!rl.script?.length && !rl.setup?.length && !rl.maxLife && !rl.startLife && !rl.goldFactor) fail(`${p.id}: relic ${rl.id} does nothing`);
   }
   for (const b of p.bosses) {
     if (!rw.bossRelics[b.id]?.length) fail(`${p.id}: boss ${b.id} has no boss relics`);
@@ -124,6 +124,8 @@ const rand = () => ((rr = (rr * 1103515245 + 12345) >>> 0) / 4294967296);
 const pick = <T,>(xs: T[]) => xs[Math.floor(rand() * xs.length)];
 const playable = CHARACTERS.filter((c) => c.playable);
 
+/** A cursed relic can take a card out of every offer. */
+const fewer = (r: any) => r.relics.reduce((s: number, id: string) => s + (relicById(id)?.fewerCards ?? 0), 0);
 // how well offers fit the deck: share of offered cards in the deck's colours, offers with at least one such card
 const fit = { cards: 0, onColour: 0, offers: 0, offersWithOne: 0 };
 function offerStats(r: any, offer: string[]) {
@@ -169,7 +171,7 @@ function checkFightRewards(tag: string, r: any, cfg: any, tier: string, added: a
     }
   } else if (packs.length) fail(`${tag}: a pack nobody promised`);
   if (cfg.curated) {
-    if (cur.length !== 1 || cur[0].offer.length !== 3) fail(`${tag}: curated pick ${cur.map((c) => c.offer.length)} (want one of 3)`);
+    if (cur.length !== 1 || cur[0].offer.length !== 3 - fewer(r)) fail(`${tag}: curated pick ${cur.map((c) => c.offer.length)} (want one of ${3 - fewer(r)})`);
     for (const c of cur) {
       for (const n of c.offer) { ok(n, "curated card"); rstat.curated++; if (theme(n)) rstat.curatedTheme++; }
       if (new Set(c.offer).size !== c.offer.length) fail(`${tag}: curated offer repeats a card`);
@@ -245,7 +247,8 @@ function shopCheck(tag: string, r: any, h: any) {
   if (on < R.SHOP.onColour) fail(`${tag}: only ${on} shop cards in the deck's colours`);
   if (h.cards.filter((c: any) => c.was).length !== 1) fail(`${tag}: not one half-price card`);
   for (const c of h.cards) if (!isPlayable(c.name) || !(c.price > 0) || /Planeswalker/.test(cardInfo(c.name)!.type)) fail(`${tag}: bad shop card ${c.name} ${c.price}`);
-  if (h.relics.length !== R.SHOP.relics || h.relics.some((x: any) => r.relics.includes(x.id) || !relicById(x.id))) fail(`${tag}: shop relics ${h.relics.map((x: any) => x.id)}`);
+  const cursedLeft = (R.planeOf(r).cursedRelics ?? []).some((x: any) => !r.relics.includes(x.id)) ? 1 : 0;
+  if (h.relics.length !== R.SHOP.relics + cursedLeft || h.relics.some((x: any) => r.relics.includes(x.id) || !relicById(x.id))) fail(`${tag}: shop relics ${h.relics.map((x: any) => x.id)}`);
   for (const x of h.relics) inc(shopStat.relics, `${x.id}${relicById(x.id)!.needs ? " (" + r.charId + ")" : ""}`);
   const own = CHARACTERS.find((c) => c.id === r.charId)!.pack.cards;
   if (h.cards.filter((c: any) => own.includes(c.name)).length < R.SHOP.themed) fail(`${tag}: too few of the character's own cards in the shop`);
@@ -274,14 +277,14 @@ for (let i = 0; i < runs; i++) {
           sawBossReward = true;
           rstat.bossOffers++;
           const id = RW.identityOf(R.deckOf(r));
-          if (h.offer.length !== 3) fail(`${tag}: boss pick has ${h.offer.length} cards`);
+          if (h.offer.length !== 3 - fewer(r)) fail(`${tag}: boss pick has ${h.offer.length} cards`);
           for (const n of h.offer) if (!RW.fitsIdentity(n, id) || /Planeswalker/.test(cardInfo(n)?.type ?? "")) fail(`${tag}: boss card ${n} doesn't fit ${id.join("")}`);
           const nx = r.queue[1], pool = R.planeOf(r).rewards.bossRelics[h.from] ?? [];
           if (nx?.kind !== "relic" || nx.tier !== "boss") fail(`${tag}: no boss relic after the boss pick`);
           else { rstat.bossRelics++; if (!pool.some((x: any) => x.id === nx.id)) fail(`${tag}: boss relic ${nx.id} not from ${h.from}'s pool`); }
           if (r.queue.filter((x: any) => x.kind === "relic" && x.tier === "boss").length !== 1) fail(`${tag}: more than one boss relic`);
         }
-        if (h.style === "event" && h.offer.length < 3) fail(`${tag}: event ${h.from} offers only ${h.offer.length} cards (${h.title})`);
+        if (h.style === "event" && h.offer.length < 3 - fewer(r)) fail(`${tag}: event ${h.from} offers only ${h.offer.length} cards (${h.title})`);
         const took = rand() < 0.8 && h.offer.length ? [pick(h.offer)] : [];
         R.takeReward(r, took);
         if (took.length && (R.collectionOf(r).get(took[0]) ?? 0) !== (before.get(took[0]) ?? 0) + 1) fail(`${tag}: taking ${took[0]} didn't add it`);

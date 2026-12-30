@@ -59,14 +59,14 @@ try {
   };
   const until2 = async (cond) => { while (Date.now() - t0 < maxSeconds * 1000) { if (await evalJs(cond).catch(() => false)) return true; const r = await evalJs(STEP); if (r?.state === "over") return evalJs(cond).catch(() => false); await sleep(60); } return false; };
   const mine = "window.__rw.duel.view.players.find(p => p.isHuman)";
-  await duel([["Porcelain Legionnaire", 14], ["Island", 16]]);
+  await duel([["Porcelain Legionnaire", 28], ["Island", 32]]);
   const cast = await until2(`window.__rw.duel.view.zones.some(z => z.zone === "battlefield" && z.ownerId === ${mine}.id && z.cards.some(c => c.identity?.name === "Porcelain Legionnaire"))`);
   await shot("paid");
   const life = await evalJs(mine + ".life");
   console.log("Porcelain Legionnaire cast with Islands:", cast, "| life", life);
   if (!cast) bad("a Phyrexian symbol couldn't be paid with life");
   if (life > 18) bad("no life was paid");
-  await duel([["Island", 30]]);
+  await duel([["Island", 60]]);
   const shown = await until2(`!!document.querySelector(".plate.me .poison")`);
   console.log("poison badge:", shown, await evalJs(`document.querySelector(".plate.me .poison")?.textContent`), await evalJs(`JSON.stringify(${mine}.counters)`));
   await sleep(500); await shot("badge");

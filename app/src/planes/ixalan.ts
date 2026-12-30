@@ -1,6 +1,8 @@
 // IXALAN, the other second plane: pirates, vampires, merfolk and dinosaurs race for a golden city. Enemy decks are real
 // cards of the block (XLN, RIX). Relic, curse, modifier and ability names and all texts are our own (checked, 2026-12-29).
+import { IXALAN_CURSED_EVENTS } from "./cursed-events.ts";
 import type { Plane, Enemy, PlaneRewards, Environment } from "./types.ts";
+import { IXALAN_RELICS as MORE_RELICS, IXALAN_ELITE_RELICS as MORE_ELITE, IXALAN_CURSED_RELICS, GOLDEN_CITY_RELICS } from "./ixalan-relics.ts";
 import { IXALAN_EVENTS } from "./ixalan-events.ts";
 import { RELICS, type Relic } from "../relics.ts";
 import { deck, COMMON, ELITE, BOSS, STEPS, ACT_EASE, CURATED, packs, always, whenever, cheaper, secondPhase, DIES, ENTERS, token } from "./plane-kit.ts";
@@ -15,6 +17,7 @@ const GOLD_FEVER: Relic = {
 };
 
 export const IXALAN_ELITE_RELICS: Relic[] = [
+  ...MORE_ELITE,
   { id: "sunfury_idol", name: "Idol of the Angry Sun", rarity: "R", tier: "elite", glyph: "☀", text: "Creatures you control with power 3 or more get +1/+1.",
     script: always("Creature.YouCtrl+powerGE3", "AddPower$ 1 | AddToughness$ 1", "Creatures you control with power 3 or greater get +1/+1.") },
   { id: "dusk_chalice", name: "Chalice of the Dusk Legion", rarity: "R", tier: "elite", glyph: "♆", text: "Whenever a creature you control deals combat damage to a player, you gain 2 life.",
@@ -26,6 +29,7 @@ export const IXALAN_ELITE_RELICS: Relic[] = [
 ];
 
 export const AVATAR_RELICS: Relic[] = [
+  ...GOLDEN_CITY_RELICS,
   { id: "sun_empire_crown", name: "Crown of the Sun Empire", rarity: "R", tier: "boss", glyph: "♛", text: "Creatures you control get +1/+1.",
     script: always("Creature.YouCtrl", "AddPower$ 1 | AddToughness$ 1", "Creatures you control get +1/+1.") },
   { id: "gilded_hoard", name: "Hoard Under the Temple", rarity: "R", tier: "boss", glyph: "❂", text: "You start each duel with two Treasures. (Sacrifice one: add one mana of any color.)", setup: [token(TREASURE, 2)] },
@@ -34,6 +38,7 @@ export const AVATAR_RELICS: Relic[] = [
 ];
 
 export const IXALAN_RELICS: Relic[] = [
+  ...MORE_RELICS,
   { id: "lucky_doubloon", name: "Bent Lucky Doubloon", rarity: "C", glyph: "◎", text: "You start each duel with a Treasure. (Sacrifice it: add one mana of any color.)", setup: [token(TREASURE)] },
   { id: "boarding_axe", name: "Notched Boarding Axe", rarity: "U", glyph: "⚔", text: "Attacking creatures you control get +1/+0.",
     script: always("Creature.attacking+YouCtrl", "AddPower$ 1", "Attacking creatures you control get +1/+0.") },
@@ -161,7 +166,7 @@ export const IXALAN: Plane = {
   description: "Somewhere in this jungle stands a city made of gold. The pirates have a map, the vampires have a prophecy, the merfolk know where it is and won't say, and the empire has dinosaurs. You have a good pair of boots.",
   themes: ["dinosaurs", "pirates", "vampires", "merfolk", "treasure"],
   art: { name: "Unclaimed Territory", set: "XLN" }, cardSets: ["XLN", "RIX"], band: 2, steps: STEPS,
-  commonEnemies: COMMONS, eliteEnemies: ELITES, bosses: BOSSES, events: IXALAN_EVENTS, relicPool: IXALAN_RELICS, rewards: REWARDS,
+  commonEnemies: COMMONS, eliteEnemies: ELITES, bosses: BOSSES, events: [...IXALAN_EVENTS, ...IXALAN_CURSED_EVENTS], relicPool: IXALAN_RELICS, cursedRelics: IXALAN_CURSED_RELICS, rewards: REWARDS,
   shop: {
     title: "The Quartermaster's Raft", art: { name: "Dire Fleet Hoarder", set: "XLN" },
     greeting: "\"Everything fell off a ship. Some of it while I was pushing. You break it, you've bought it, and you've bought the raft.\"",

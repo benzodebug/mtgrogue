@@ -1,7 +1,9 @@
 // ZENDIKAR, the second plane: a wild world that fights back. Lands matter (landfall), expeditions and Allies, traps and
 // ruins, and the Eldrazi waking under it all. Enemy decks are real Zendikar-block cards (ZEN, WWK, ROE). Relic, curse,
 // modifier and ability names and all texts are our own (names checked against Scryfall, 2026-12-28).
+import { ZENDIKAR_CURSED_EVENTS } from "./cursed-events.ts";
 import type { Plane, Enemy, RewardConfig, PlaneRewards, Environment } from "./types.ts";
+import { ZENDIKAR_RELICS, ZENDIKAR_ELITE_RELICS, ZENDIKAR_CURSED_RELICS, ULAMOG_RELICS } from "./zendikar-relics.ts";
 import { ZENDIKAR_EVENTS } from "./zendikar-events.ts";
 import { RELICS, type Relic } from "../relics.ts";
 import type { Decklist } from "../decks.ts";
@@ -26,74 +28,6 @@ const ROIL: Relic = {
     "SVar:TrigRoil:DB$ PumpAll | ValidCards$ Creature.ControlledBy TriggeredCardController | NumAtt$ +1",
   ],
 };
-
-// Elite relics: every elite victory gives one.
-export const ZENDIKAR_ELITE_RELICS: Relic[] = [
-  {
-    id: "hedron_field_shard", name: "Shard of the Hedron Field", rarity: "R", tier: "elite", glyph: "◆",
-    text: "Whenever you cast a spell with mana value 5 or more, draw a card.",
-    script: [
-      "T:Mode$ SpellCast | ValidCard$ Card.cmcGE5 | ValidActivatingPlayer$ You | TriggerZones$ Command | Execute$ TrigDraw | TriggerDescription$ Whenever you cast a spell with mana value 5 or more, draw a card.",
-      "SVar:TrigDraw:DB$ Draw | Defined$ You | NumCards$ 1",
-    ],
-  },
-  {
-    id: "goma_fada_drum", name: "Drum of Goma Fada", rarity: "R", tier: "elite", glyph: "◍",
-    text: "Creatures you control have haste.",
-    script: ["S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Haste | EffectZone$ Command | Description$ Creatures you control have haste."],
-  },
-  {
-    id: "baloth_tooth_collar", name: "Baloth-Tooth Collar", rarity: "R", tier: "elite", glyph: "⩕",
-    text: "Whenever a land enters under your control, put a +1/+1 counter on target creature you control.",
-    script: landfall("DB$ PutCounter | ValidTgts$ Creature.YouCtrl | TgtPrompt$ Select target creature you control | CounterType$ P1P1 | CounterNum$ 1", "Whenever a land enters under your control, put a +1/+1 counter on target creature you control."),
-  },
-  {
-    id: "trapfinders_spyglass", name: "Trapfinder's Spyglass", rarity: "R", tier: "elite", glyph: "⌖",
-    text: "At the beginning of your upkeep, scry 2.",
-    script: [
-      "T:Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Command | Execute$ TrigScry | TriggerDescription$ At the beginning of your upkeep, scry 2.",
-      "SVar:TrigScry:DB$ Scry | ScryNum$ 2 | Defined$ You",
-    ],
-  },
-];
-
-// Boss relics: every boss victory gives one.
-export const ULAMOG_RELICS: Relic[] = [
-  {
-    id: "unmade_crown", name: "Crown of the Unmade", rarity: "R", tier: "boss", glyph: "♆",
-    text: "Spells you cast with mana value 5 or more cost {2} less.",
-    script: ["S:Mode$ ReduceCost | ValidCard$ Card.cmcGE5 | Type$ Spell | Activator$ You | Amount$ 2 | EffectZone$ Command | Description$ Spells you cast with mana value 5 or more cost {2} less."],
-  },
-  {
-    id: "brood_cradle", name: "Cradle of the Brood", rarity: "R", tier: "boss", glyph: "❂",
-    text: "You start each duel with two 0/1 Eldrazi Spawn. (Sacrifice one: add {C}.)",
-    setup: ["DB$ Token | TokenAmount$ 2 | TokenScript$ c_0_1_eldrazi_spawn_sac | TokenOwner$ You"],
-  },
-  {
-    id: "living_heart", name: "Heart of the Living World", rarity: "R", tier: "boss", glyph: "❦", maxLife: 3,
-    text: "Your maximum life is 3 higher. Whenever a land enters under your control, you gain 2 life.",
-    script: landfall("DB$ GainLife | Defined$ You | LifeAmount$ 2", "Whenever a land enters under your control, you gain 2 life."),
-  },
-];
-
-// Ordinary relics: events and the shop.
-export const ZENDIKAR_RELICS: Relic[] = [
-  {
-    id: "climbers_hookline", name: "Climber's Hookline", rarity: "C", glyph: "⚓",
-    text: "Creatures you control have reach.",
-    script: ["S:Mode$ Continuous | Affected$ Creature.YouCtrl | AddKeyword$ Reach | EffectZone$ Command | Description$ Creatures you control have reach."],
-  },
-  {
-    id: "roilstone_amulet", name: "Roilstone Amulet", rarity: "U", glyph: "◉",
-    text: "Whenever a land enters under your control, you gain 1 life.",
-    script: landfall("DB$ GainLife | Defined$ You | LifeAmount$ 1", "Whenever a land enters under your control, you gain 1 life."),
-  },
-  {
-    id: "expedition_banner", name: "Banner of the Expedition", rarity: "U", glyph: "⚑", needs: "\\bally\\b",
-    text: "Allies you control get +1/+1.",
-    script: ["S:Mode$ Continuous | Affected$ Creature.Ally+YouCtrl | AddPower$ 1 | AddToughness$ 1 | EffectZone$ Command | Description$ Allies you control get +1/+1."],
-  },
-];
 
 export const ZENDIKAR_CURSES: Relic[] = [
   {
@@ -284,8 +218,8 @@ export const ZENDIKAR: Plane = {
   commonEnemies: COMMONS,
   eliteEnemies: ELITES,
   bosses: BOSSES,
-  events: ZENDIKAR_EVENTS,
-  relicPool: ZENDIKAR_RELICS,
+  events: [...ZENDIKAR_EVENTS, ...ZENDIKAR_CURSED_EVENTS],
+  relicPool: ZENDIKAR_RELICS, cursedRelics: ZENDIKAR_CURSED_RELICS,
   rewards: REWARDS,
   shop: {
     title: "The Goblin Bazaar",

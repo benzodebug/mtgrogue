@@ -15,7 +15,7 @@ export const START_PLANE = INNISTRAD.id;
 export const PLANES_PER_RUN = 3;
 export const planesOfAct = (act: number) => PLANES.filter((p) => p.act === act);
 
-registerRelics(PLANES.flatMap((p) => [...p.relicPool, ...p.shop.relics, p.modifier]));
+registerRelics(PLANES.flatMap((p) => [...p.relicPool, ...(p.cursedRelics ?? []), ...p.shop.relics, p.modifier]));
 registerRelics(INNISTRAD_EXTRA_RELICS);
 registerRelics(ZENDIKAR_EXTRA_RELICS);
 registerRelics(RAVNICA_EXTRA_RELICS);

@@ -131,6 +131,8 @@ export interface Plane {
   events: GameEvent[];
   /** Ordinary relics (events, shops). Elite and boss relics are in rewards. */
   relicPool: Relic[];
+  /** Relics that help and hurt: from events that name them, and one cheap one in the shop. */
+  cursedRelics?: Relic[];
   rewards: PlaneRewards;
   shop: PlaneShop;
   /** Battlefield backdrops (id -> environment); enemies name theirs. */

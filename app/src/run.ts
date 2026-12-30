@@ -14,7 +14,7 @@ import type { Loadout } from "./relics.ts";
 import { relicById } from "./relics.ts";
 import { cardInfo, neverBlocks, fillDeck, isBasic, majorType, powerOf, setOf, suggestDeck, total, BASICS, type CardCounts } from "./cards.ts";
 import { startingPacks, type PackWrap } from "./startpacks.ts";
-import { offerCards, poolOf, priceOf, relicPrice, upgradeOf, openPack, curatedOffer, bossOffer, pickRelic, identityOf, fitsIdentity } from "./rewards.ts";
+import { offerCards, poolOf, priceOf, relicPrice, upgradeOf, openPack, curatedOffer, bossOffer, pickRelic, relicFits, identityOf, fitsIdentity } from "./rewards.ts";
 import type { Relic } from "./relics.ts";
 import { START_PLANE, PLANES_PER_RUN, planesOfAct, planeById, enemyById } from "./planes/index.ts";
 import type { Plane, Enemy, Tier, RewardConfig, StepKind, EventCtx, GameEvent } from "./planes/types.ts";
@@ -204,10 +204,12 @@ export function gainRelic(r: Run, id: string, verb = "Gained") {
   tell(r, `${verb} the relic ${rl.name}.`);
   return rl;
 }
+/** A card reward, with fewer cards for a run whose relics say so. */
+const trimOffer = (r: Run, offer: string[]) => offer.slice(0, Math.max(1, offer.length - r.relics.reduce((n, id) => n + (relicById(id)?.fewerCards ?? 0), 0)));
 /** A relic that is always given: the first pool with one the run doesn't own yet. */
 function guaranteedRelic(r: Run, pools: Relic[][], rnd: () => number): string | null {
   for (const pool of pools) {
-    const rl = pickRelic(pool, r.relics, rnd);
+    const rl = pickRelic(pool, r.relics, rnd, deckOf(r));
     if (rl) { gainRelic(r, rl.id, "Claimed"); return rl.id; }
   }
   return null;
@@ -296,7 +298,7 @@ function enterStep(r: Run) {
     const boss = enemyById(r.seen.filter((id) => enemyById(id)?.tier === "boss").pop() ?? "");
     const ctx = rewardCtx(r);
     const pool = boss && p.rewards.boss[boss.id];
-    const offer = pool ? bossOffer({ ...ctx, boss: pool }, rnd) : curatedOffer({ ...ctx, cfg: p.rewards.curated.elite }, rnd);
+    const offer = trimOffer(r, pool ? bossOffer({ ...ctx, boss: pool }, rnd) : curatedOffer({ ...ctx, cfg: p.rewards.curated.elite }, rnd));
     r.queue.push({ kind: "reward", title: boss ? `The spoils of ${boss.name}` : "The boss's spoils", gold: 0, offer, pick: 1, from: boss?.id ?? "", style: "boss", tier: "boss" });
     const relic = guaranteedRelic(r, [boss ? p.rewards.bossRelics[boss.id] ?? [] : [], p.rewards.eliteRelics, p.relicPool], rnd);
     if (relic) r.queue.push({ kind: "relic", id: relic, tier: "boss", from: boss?.id ?? "" });
@@ -329,13 +331,15 @@ function shopCards(r: Run, rnd: () => number, exclude: string[] = []): ShopCard[
   return cards;
 }
 function planeShop(r: Run, rnd: () => number): Pending {
-  const p = planeOf(r), relics: Relic[] = [], deck = [...deckOf(r)];
-  const useful = p.shop.relics.filter((x) => !x.needs || deck.reduce((a, [n, k]) => a + (new RegExp(x.needs!).test(`${cardInfo(n)?.type}\n${cardInfo(n)?.text}`.toLowerCase()) ? k : 0), 0) >= 3);
+  const p = planeOf(r), relics: Relic[] = [];
+  const useful = p.shop.relics.filter((x) => relicFits(x, deckOf(r)));
   while (relics.length < SHOP.relics) {
     const x = pickRelic(useful, [...r.relics, ...relics.map((y) => y.id)], rnd);
     if (!x) break;
     relics.push(x);
   }
+  const cursed = pickRelic(p.cursedRelics ?? [], r.relics, rnd, deckOf(r)); // and a cursed one, cheaply
+  if (cursed) relics.push(cursed);
   return {
     kind: "shop", title: p.shop.title, cards: shopCards(r, rnd), removal: null,
     relics: relics.map((x) => ({ id: x.id, price: relicPrice(x.rarity), sold: false })),
@@ -400,8 +404,9 @@ export function toDecklist(name: string, deck: CardCounts): Decklist {
   return { name, cards: [...deck].filter(([, n]) => n > 0).map(([n, count]) => ({ name: n, count, setCode: setOf(n) })) };
 }
 
-/** A duel ended: the result goes into the run (once). */
-export function finishFight(r: Run, won: boolean, lifeLeft: number) {
+/** A duel ended: the result goes into the run (once). `marks`: the counters on each relic when it ended (Relic.pays, Relic.breaks). */
+export type RelicMarks = Record<string, Record<string, number>>;
+export function finishFight(r: Run, won: boolean, lifeLeft: number, marks: RelicMarks = {}) {
   const f = r.fight;
   if (!f) return;
   const e = enemyById(f.enemyId)!, p = planeOf(r), rnd = rndOf(r);
@@ -417,10 +422,18 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number) {
   if (e.tier === "elite") r.stats.elites++;
   if (e.tier === "boss") r.stats.bosses++;
   r.life = e.tier === "boss" ? r.maxLife : Math.min(r.maxLife, Math.max(1, lifeLeft));
-  const gold = Math.round(f.reward.gold[0] + rnd() * (f.reward.gold[1] - f.reward.gold[0]));
+  const mine = r.relics.map(relicById).filter((x): x is Relic => !!x);
+  const earned = mine.reduce((n, x) => n + Math.min(x.pays ?? 0, marks[x.id]?.GOLD ?? 0), 0);
+  const gold = earned + Math.round((f.reward.gold[0] + rnd() * (f.reward.gold[1] - f.reward.gold[0])) * mine.reduce((n, x) => n * (x.goldFactor ?? 1), 1));
   r.gold += gold;
   r.stats.gold += gold;
   tell(r, `Beat ${e.name}${e.tier === "boss" ? " and healed to full" : ` with ${Math.max(0, lifeLeft)} life left`}.`);
+  if (earned) tell(r, `Relics earned ${earned} gold.`);
+  for (const x of mine) if (x.breaks && marks[x.id]?.CHARGE) {
+    r.relics = r.relics.filter((id) => id !== x.id);
+    tell(r, `${x.name} broke.`);
+    r.queue.push({ kind: "text", title: `${x.name} is broken`, text: "It saved your life, and that was all it had in it. The relic is gone for the rest of the run." });
+  }
   // the rewards: a booster (straight into the collection), a curated pick, and for elites a relic, always
   const tier = f.reward.relic === "elite" ? "elite" : "normal";
   let packCards: string[] = [];
@@ -433,7 +446,7 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number) {
   }
   if (f.reward.curated) {
     const cfg = p.rewards.curated[f.reward.curated];
-    const offer = curatedOffer({ ...rewardCtx(r), cfg, exclude: packCards }, rnd);
+    const offer = trimOffer(r, curatedOffer({ ...rewardCtx(r), cfg, exclude: packCards }, rnd));
     r.queue.push({ kind: "reward", title: cfg.title, gold: f.reward.pack ? 0 : gold, offer, pick: 1, from: e.id, style: "curated", tier });
   }
   if (!f.reward.pack && !f.reward.curated) r.queue.push({ kind: "text", title: `${e.name} is beaten`, text: `You found ${gold} gold.` });
@@ -575,7 +588,7 @@ export function eventCtx(r: Run): EventCtx {
     addCards: (names) => addCards(r, names),
     offerCards: (o) => {
       const share = o.from === "plane" ? 1 : o.from === "band" ? 0 : 0.5;
-      const offer = offerCards({ plane: p, planeNo: r.planeNo, collection: collectionOf(r), deck, count: o.count, power: o.power, planeShare: share, filter: o.filter }, rnd);
+      const offer = trimOffer(r, offerCards({ plane: p, planeNo: r.planeNo, collection: collectionOf(r), deck, count: o.count, power: o.power, planeShare: share, filter: o.filter }, rnd));
       if (offer.length) later.push({ kind: "reward", title: o.title, gold: 0, offer, pick: o.pick ?? 1, from: r.node.eventId ?? "", style: "event" });
     },
     pickFromCollection: (o) => later.push({ kind: "pickCollection", purpose: o.purpose, count: o.count, title: o.title, goldEach: o.goldEach ?? 0, only: o.only, mandatory: o.mandatory }),
@@ -586,11 +599,11 @@ export function eventCtx(r: Run): EventCtx {
     gainMaxLife: (n) => { r.maxLife += n; r.life += n; },
     openShop: (o) => {
       const cards = offerCards({ plane: p, planeNo: r.planeNo, collection: collectionOf(r), deck, count: o.cards, power: o.power, planeShare: 0.6 }, rnd).map((name) => ({ name, price: priceOf(name), sold: false }));
-      const rl = o.relic ? pickOne(p.relicPool.filter((x) => !r.relics.includes(x.id)), rnd) : undefined;
+      const rl = o.relic ? pickRelic(p.relicPool, r.relics, rnd, deck) : null;
       later.push({ kind: "shop", title: o.title, cards, relics: rl ? [{ id: rl.id, price: relicPrice(rl.rarity), sold: false }] : [], removal: o.removal });
     },
     gainRelic: (id) => {
-      const rl = id ? relicById(id) : pickOne(p.relicPool.filter((x) => !r.relics.includes(x.id)), rnd);
+      const rl = id ? relicById(id) : pickRelic(p.relicPool, r.relics, rnd, deck);
       if (!rl) return null;
       return gainRelic(r, rl.id)?.name ?? null;
     },

@@ -79,7 +79,7 @@ try {
       if (h === 720 && ev === "masquerade") await shot("event-masquerade-720");
     }
     await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
-    if (["sealed_crypt", "masquerade", "devils_dice", "floating_ruin", "brood_nest", "zulaport_race"].includes(ev)) await shot(`event-${ev}`);
+    if (["sealed_crypt", "masquerade", "devils_dice", "floating_ruin", "brood_nest", "zulaport_race", "nursery_attic", "last_camp"].includes(ev)) await shot(`event-${ev}`);
   }
   // the crypt, all the way down
   await load(atEvent("sealed_crypt"));

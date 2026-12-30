@@ -27,6 +27,8 @@ export interface Result { won: boolean | null; turns: number; myLife: number; op
 
 export const tokensSeen = new Map<string, string>(), tokensAtStart = new Set<string>();
 export const evidence = new Map<string, number>();
+/** Stop a duel after this many turns (relic-effects.ts). */
+export const limits = { turn: 0 };
 const note = (k: string) => evidence.set(k, (evidence.get(k) ?? 0) + 1);
 
 export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSeconds: number): Promise<Result> {
@@ -53,6 +55,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
     const finish = (r: Partial<Result>) => {
       if (done) return;
       done = true;
+      if (process.env.RW_EFFECTS && last) for (const c of zone(last, myId, "command")) for (const [k, n] of Object.entries(c.counters ?? {})) evidence.set(`${c.identity?.name} holds ${n} ${k}`, 1);
       const mine = last?.players.find((p: any) => p.id === myId), them = last?.players.find((p: any) => p.id === oppId);
       engine.dispose();
       resolve({ won: null, turns: last?.turn ?? 0, myLife: mine?.life ?? -1, oppLife: them?.life ?? -1, unsupported: [...unsupported], curseTriggers: curseSeen.size, attacks, sent: sent.size, ready: ready.size, ...boards(), ...r });
@@ -241,6 +244,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
         }
         // tokens on the table before anyone has played a card (start-of-duel relics and curses)
         if (v.turn === 1 && !tokensAtStart.has(opp.id)) { const n = (o: string) => zone(v, o, "battlefield").filter((c: any) => c.identity?.isToken).length; if (n(myId) + n(oppId)) { tokensAtStart.add(opp.id); note(`tokens at the start: mine ${n(myId)}, theirs ${n(oppId)}`); } }
+        if (limits.turn && v.turn > limits.turn) return finish({});
         if (v.gameOver) finish({ won: v.winnerId ? v.winnerId === myId : null });
       },
       onPrompt(prompt: any) {
