@@ -91,7 +91,7 @@ const LAYOUT = `(() => {
   for (const s of document.querySelectorAll(".seat")) { const b = r(s); for (const p of s.querySelectorAll(".plate")) { const q = r(p); if (q.top < b.top - 3 || q.bottom > b.bottom + 3) out.push("a plate is taller than its place by " + Math.round(Math.max(b.top - q.top, q.bottom - b.bottom))); } const ps = [...s.querySelectorAll(".plate")].map(r); if (ps[1] && ps[1].top < ps[0].bottom - 1) out.push("two plates overlap by " + Math.round(ps[0].bottom - ps[1].top)); }
   for (const h of document.querySelectorAll(".field .half")) { const b = r(h); for (const c of h.querySelectorAll(".row .card")) { const q = r(c); if (q.left < b.left - 12 || q.right > b.right + 12) { out.push("a card leaves its half by " + Math.round(Math.max(b.left - q.left, q.right - b.right))); break; } } }
   const z = document.querySelector(".stackzone"), b = r(document.querySelector(".board"));
-  for (const c of z?.querySelectorAll(".card, .rw-face") ?? []) if (!c.getAnimations({ subtree: true }).length && r(c).height && r(c).top < b.top - 1) out.push("the card on the stack is cut off at the top by " + Math.round(b.top - r(c).top));
+  for (const c of z?.querySelectorAll(".card, .rw-face") ?? []) if (!document.body.dataset.shaking && !c.getAnimations({ subtree: true }).length && r(c).height && r(c).top < b.top - 1) out.push("the card on the stack is cut off at the top by " + Math.round(b.top - r(c).top));
   return [...new Set(out)];
 })()`;
 

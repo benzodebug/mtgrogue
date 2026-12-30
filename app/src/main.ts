@@ -24,6 +24,7 @@ import { diffEvents, keywordBadges, trackShields, grantedAbilities, type GameEve
 import { sfx, soundState, setVolume, setMuted, setAmbientOn, playAmbient } from "./sound.ts";
 import { motion, setMotion, type Motion } from "./motion.ts";
 import { playtest, setPlaytest } from "./playtest.ts";
+import { nextTap } from "./autopay.ts";
 import { Coop, TEAM_LIFE } from "./coop.ts";
 import type { Plane } from "./planes/types.ts";
 
@@ -105,6 +106,7 @@ const ui = {
   payKey: "", // auto-pay: the cost being paid, and how often Forge has asked for it
   payTries: 0,
   payTaps: -1, // sources left to tap when it last asked
+  payOnce: "", // the card being paid after a click on Auto-pay, with the setting off
 };
 
 // ---- character select -------------------------------------------------------------------------------------------
@@ -375,20 +377,28 @@ function autoRespond() {
   if (passes(p, duel.view)) return void setTimeout(pass);
   // Forge taps sources one prompt at a time; once the pool covers the cost it waits for a confirm (pay auto:false).
   if (p.input.type === "payManaCost" && p.input.canConfirmFromPool) setTimeout(() => send({ type: "payManaCost", output: { type: "pay", auto: false } }));
-  // Auto-pay: let Forge tap the sources. If it keeps asking for the same cost, stop and let the player pay by hand.
-  else if (p.input.type === "payManaCost" && $<HTMLInputElement>("#autoPay").checked) {
+  // Auto-pay: tap the least flexible lands one by one (autopay.ts); costs it can't plan are left to Forge. If the same cost
+  // keeps coming back and nothing more was tapped, stop and let the player pay by hand.
+  else if (p.input.type === "payManaCost" && ($<HTMLInputElement>("#autoPay").checked || ui.payOnce === p.input.cardId)) {
     const key = p.input.cardId + "|" + p.input.manaCost;
-    ui.payTries = ui.payKey === key ? ui.payTries + 1 : 0;
-    ui.payKey = key;
     // nothing more was tapped: a Phyrexian symbol ({W/P}) your lands can't cover is paid with life, if you can afford it
-    const taps = p.input.actions.filter((a: any) => a.type === "activateManaAbility").length, stuck = ui.payTries > 0 && taps === ui.payTaps;
+    const taps = p.input.actions.filter((a: any) => a.type === "activateManaAbility").length;
+    ui.payTries = ui.payKey === key && taps >= ui.payTaps ? ui.payTries + 1 : 0;
+    ui.payKey = key;
     ui.payTaps = taps;
+    const stuck = ui.payTries > 0, paying = p.input.cardId, me = duel.me;
+    const tap = stuck || !me ? null : nextTap(p.input, {
+      pool: me.manaPool ?? {},
+      card: (id) => { const c = duel.card(id); return c ? { creature: c.types.includes("Creature"), text: c.text || cardInfo(c.identity.name)?.text || "" } : null; },
+      hand: (duel.zone(me.id, "hand")?.cards ?? []).filter(isVisible).filter((c) => c.id !== paying).map((c) => cardInfo(c.identity.name)?.cost ?? ""),
+    });
     const life = lifeAction(p.input), mine = duel.view.players.find((x) => x.isHuman)?.life ?? 0;
-    if (stuck && life && mine > life.amount) setTimeout(() => { toast(`Paid ${life.amount} life for ${(p.input as any).cardName}.`); send({ type: "payManaCost", output: { type: "act", actionId: life.id } }); });
+    if (tap) setTimeout(() => send({ type: "payManaCost", output: { type: "act", actionId: tap } }));
+    else if (stuck && life && mine > life.amount) setTimeout(() => { toast(`Paid ${life.amount} life for ${(p.input as any).cardName}.`); send({ type: "payManaCost", output: { type: "act", actionId: life.id } }); });
     else if (ui.payTries < 3) setTimeout(() => send({ type: "payManaCost", output: { type: "pay", auto: true } }));
     else if (ui.payTries === 3) toast(`Couldn't pay ${p.input.manaCost} for ${p.input.cardName} automatically: tap lands yourself, or cancel.`);
   }
-  if (p.input.type !== "payManaCost") ui.payKey = "";
+  if (p.input.type !== "payManaCost") ui.payKey = ui.payOnce = "";
   // "Choose one" of one (Forge asks which counter Tidepool Vial gives): no choice at all
   const noChoice = p.input;
   if (isNoChoice(p)) return void setTimeout(() => {
@@ -1516,7 +1526,7 @@ document.addEventListener("click", (ev) => {
         return i.type === "chooseAttackers" ? send({ type: "chooseAttackers", output: { type: "declareAttackers", assignments: [] } }) : pass();
       }
       case "toMyTurn": ui.passMode = "toMyTurn"; return pass();
-      case "autopay": return send({ type: "payManaCost", output: { type: "pay", auto: true } });
+      case "autopay": if (i.type === "payManaCost") { ui.payOnce = i.cardId; ui.payKey = ""; autoRespond(); } return;
       case "payLife": { const a = lifeAction(i); return a ? send({ type: "payManaCost", output: { type: "act", actionId: a.id } }) : undefined; }
       case "cancelPay": return send({ type: "payManaCost", output: { type: "cancel" } });
       case "allAttack": for (const a of i.attackers) { ui.attackers.add(a.attackerId); if (!ui.attackAt.has(a.attackerId) && ui.attackFocus) ui.attackAt.set(a.attackerId, ui.attackFocus); } return render();
