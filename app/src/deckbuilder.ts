@@ -9,7 +9,7 @@ import {
   BASICS, COLORS, COLOR_NAMES, MAX_COPIES, RARITY_NAMES, type CardCounts, type MajorType,
 } from "./cards.ts";
 
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 
 /** What the screen edits: the run's collection and active deck (or anything with the same shape). */
 export interface DeckSource {
@@ -79,8 +79,6 @@ export class DeckScreen {
       this.query = t.value.trim().toLowerCase();
       this.renderPool();
     });
-    el.addEventListener("mousemove", (e) => this.float(e));
-    el.addEventListener("mouseleave", () => this.float(null));
   }
 
   open(src: DeckSource) {
@@ -134,32 +132,6 @@ export class DeckScreen {
     }
   }
 
-  /** A big picture of the card under the mouse, next to the cursor; a double-faced card shows both its sides. */
-  private float(e: MouseEvent | null) {
-    const box = this.el.querySelector<HTMLElement>(".db-float");
-    if (!box) return;
-    const nameEl = e && (e.target as HTMLElement).closest<HTMLElement>("[data-name]");
-    const name = nameEl?.dataset.name;
-    if (!e || !name) { box.hidden = true; box.dataset.name = ""; return; }
-    const c = cardInfo(name);
-    if (box.dataset.name !== name) {
-      box.dataset.name = name;
-      const face = (nm: string, cost = "", type = "", text = "", pt = "") => {
-        const url = imageByName(nm);
-        return `<div class="db-face">${url ? `<img src="${esc(url)}" alt="${esc(nm)}">`
-          : `<div class="db-float-text"><b>${esc(nm)}</b> ${manaHtml(cost)}<br><small>${esc(type)}</small><p>${manaHtml(text)}</p>${esc(pt)}</div>`}</div>`;
-      };
-      box.innerHTML = `<div class="db-faces">${face(name, c?.cost, c?.type, c?.text)}${c?.back ? face(c.back, "", c.backType, c.backText, c.backPT ?? "") : ""}</div>
-        <div class="db-float-cap">${esc([name + (c?.back ? ` ⟲ ${c.back}` : ""), RARITY_NAMES[c?.rarity ?? ""], c?.set, isBasic(name) ? "" : `power ${powerOf(name)}`].filter(Boolean).join(" · "))}</div>`;
-    }
-    box.hidden = false;
-    const W = c?.back ? 508 : 250, H = 379, pad = 18;
-    const x = Math.max(8, e.clientX + pad + W > innerWidth ? e.clientX - pad - W : e.clientX + pad);
-    const y = Math.min(Math.max(8, e.clientY - H / 2), innerHeight - H - 8);
-    box.style.left = `${x}px`;
-    box.style.top = `${y}px`;
-  }
-
   render() {
     const src = this.src;
     if (!src) return;
@@ -193,7 +165,6 @@ export class DeckScreen {
             <div class="db-list">${this.listHtml()}</div>
           </aside>
         </div>
-        <div class="db-float" hidden></div>
       </div>`;
     this.renderPool();
   }

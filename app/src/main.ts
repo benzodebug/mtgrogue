@@ -8,6 +8,7 @@ import { WHITE_TEST_DECK } from "./decks.ts";
 import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import { relicByName, startingLifeOf, type Loadout } from "./relics.ts";
 import { START } from "./startpacks.ts";
+import { startZoom, setZoomMode, zoomMode, type ZoomMode } from "./zoom.ts";
 import { DeckScreen } from "./deckbuilder.ts";
 import { BoardFx, type Snap, type Beats } from "./fx.ts";
 import { Arena } from "./atmosphere.ts";
@@ -129,7 +130,7 @@ function renderSelect() {
   const packNote = (c: Character) => `Each run you open ${START.own} ${c.pack.name}s, ${START.early} from Magic's first sets and 1 ${planeById(ui.startPlane)!.rewards.packs.normal.name}, then build your deck from what you find.`;
   const signature = startingCards(ch).map(([name, n]) => {
     const url = imageByName(name);
-    return `<div class="sig-card" title="${esc(name)}">${url ? `<img src="${esc(url)}" alt="${esc(name)}">` : `<span>${esc(name)}</span>`}<b>${n}×</b></div>`;
+    return `<div class="sig-card" data-name="${esc(name)}">${url ? `<img src="${esc(url)}" alt="${esc(name)}">` : `<span>${esc(name)}</span>`}<b>${n}×</b></div>`;
   }).join("");
   const ready = duel.timings.engineReadyMs != null;
   const openRun = run() && !run()!.result ? run()! : null;
@@ -406,7 +407,14 @@ function autoRespond() {
     ui.attackRefused = false;
   }
   if (p.input.type === "chooseBlockers") { ui.blocks.clear(); ui.pendingBlocker = null; }
-  if (p.input.type === "chooseBoardTargets") ui.targets = [];
+  if (p.input.type === "chooseBoardTargets") {
+    ui.targets = [];
+    if (targetsDone && p.input.chosenTargets && p.input.chosenTargets >= p.input.minTargets && p.sourceCard?.id === targetsDone) {
+      targetsDone = "";
+      return void setTimeout(() => send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: [] } }));
+    }
+  }
+  targetsDone = "";
   if (p.input.type === "chooseCards") { ui.picks.clear(); pickAt = performance.now(); }
   if (p.input.type === "mulliganPutBack") ui.putBack.clear();
 }
@@ -824,6 +832,8 @@ function pickPlace(p: Prompt | null): "hand" | "battlefield" | "both" | null {
   if (inHand + onField < p.input.cards.length) return null;
   return !onField ? "hand" : !inHand ? "battlefield" : "both";
 }
+/** The card whose targets were just finished with Done (fewer than it could have). */
+let targetsDone = "";
 /** When the choice came up: the second click of a double click must not discard a card. */
 let pickAt = 0;
 
@@ -1463,7 +1473,9 @@ document.addEventListener("click", (ev) => {
       }
       case "clearBlocks": ui.blocks.clear(); ui.pendingBlocker = null; return render();
       case "block": ui.blocksDone = duel.view?.turn ?? 0; return send({ type: "chooseBlockers", output: { type: "declareBlockers", assignments: [...ui.blocks].map(([blockerId, attackerId]) => ({ blockerId, attackerId })) } });
-      case "targets": return send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: ui.targets } });
+      case "targets":
+        targetsDone = ui.targets.length ? p.sourceCard?.id ?? "" : "";
+        return send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: ui.targets } });
       case "pickTarget": return toggleTarget(doEl.dataset.id!);
       case "cancelTargets": return send({ type: "chooseBoardTargets", output: { type: "cancel" } });
       case "putBack": return send({ type: "mulliganPutBack", output: { type: "mulliganPutBackDecision", cardIds: [...ui.putBack] } });
@@ -1598,6 +1610,12 @@ speedSel.addEventListener("change", () => { duel.speed = Number(speedSel.value);
 const autoPay = $<HTMLInputElement>("#autoPay");
 autoPay.checked = localStorage.getItem("rw.autoPay") !== "0";
 autoPay.addEventListener("change", () => localStorage.setItem("rw.autoPay", autoPay.checked ? "1" : "0"));
+
+// The large picture outside a duel (zoom.ts): on hover or while Ctrl is held
+const zoomSel = $<HTMLSelectElement>("#zoom");
+zoomSel.value = zoomMode();
+zoomSel.addEventListener("change", () => setZoomMode(zoomSel.value as ZoomMode));
+startZoom();
 
 // Motion, volume, mute, ambience (motion.ts, sound.ts), remembered between visits
 const motionSel = $<HTMLSelectElement>("#motion");

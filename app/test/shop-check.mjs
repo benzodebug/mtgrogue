@@ -13,7 +13,7 @@ const CHROME = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Pro
 const PORT = 8149, DBG = 9349;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const server = spawn(process.execPath, ["launcher/serve.mjs", String(PORT)], { stdio: "ignore", env: { ...process.env, RW_NO_OPEN: "1" } });
-const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-shop")}`, "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+const chrome = spawn(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-shop")}`, "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
 let exit = 1;
 const problems = [], errors = [];
 const bad = (s) => { problems.push(s); console.log("PROBLEM:", s); };
@@ -64,6 +64,22 @@ try {
   check(look.bottom <= 950, `the whole shop is on the screen (ends at ${look.bottom}px)`);
   check(look.wide <= 0, "the longer path fits");
   await shot("open");
+
+  // the large picture: on hover, big, inside the window; with "Hold Ctrl" only while it's held
+  const move = async (x, y, modifiers = 0) => { await send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, modifiers }); await sleep(260); };
+  const zoomed = () => evalJs(`(() => { const z = document.querySelector(".cardzoom"); if (!z || z.hidden) return null; const f = z.querySelector(".cz-face"), b = z.getBoundingClientRect(); return { name: z.querySelector(".cz-cap").textContent, w: Math.round(f.getBoundingClientRect().width), inside: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight }; })()`);
+  const spot = (sel, n) => evalJs(`(() => { const b = document.querySelectorAll('${sel}')[${n}].getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; })()`);
+  for (const [w, h] of [[1500, 950], [1366, 650]]) {
+    await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(200);
+    for (const n of [0, 3, 5]) { await move(...await spot(".shop-item .rw-face", n)); const z = await zoomed(); check(z && z.inside && z.w >= Math.min(480, h * .6) && z.name.startsWith(s.shop.cards[n].name), `${w}x${h}: pointing at card ${n + 1} shows it large ${JSON.stringify(z)}`); if (n === 0) await shot("zoom-" + w); }
+  }
+  await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
+  await move(5, 500); check(!(await zoomed()), "it goes away with the mouse");
+  await evalJs(`(() => { const z = document.querySelector("#zoom"); z.value = "ctrl"; z.dispatchEvent(new Event("change")); })()`);
+  await move(...await spot(".shop-item .rw-face", 1)); check(!(await zoomed()), "Hold Ctrl: nothing on hover alone");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Control", code: "ControlLeft", modifiers: 2 }); await sleep(150); check(!!(await zoomed()), "Hold Ctrl: shown while it's held");
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Control", code: "ControlLeft" }); await sleep(150); check(!(await zoomed()), "Hold Ctrl: gone when it's let go");
+  await evalJs(`(() => { const z = document.querySelector("#zoom"); z.value = "auto"; z.dispatchEvent(new Event("change")); })()`); await move(5, 500);
 
   let b = s;
   await click('[data-run="buy"]'); s = await state();

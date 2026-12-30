@@ -9,6 +9,7 @@ const CASES = {
   discard: { deck: [["Faithless Looting", 12], ["Raging Goblin", 4], ["Lightning Bolt", 2], ["Mountain", 12]], place: "hand", want: /Faithless Looting/, to: "graveyard" },
   bounce: { deck: [["Emancipation Angel", 12], ["Savannah Lions", 4], ["Plains", 14]], place: "battlefield", want: /Emancipation Angel/, to: "hand" },
   sacrifice: { deck: [["Accursed Centaur", 8], ["Altar's Reap", 6], ["Carrion Feeder", 4], ["Swamp", 12]], place: "battlefield", want: /Centaur|Reap|Feeder/, to: "graveyard" },
+  onetarget: { deck: [["Electrolyze", 14], ["Island", 8], ["Mountain", 8]], want: /Electrolyze/, face: true },
 };
 if (!process.argv[2]) {
   const runs = Object.keys(CASES).map((k) => new Promise((done) => { const c = spawn(process.execPath, ["test/pick-check.mjs", k]); let t = ""; c.stdout.on("data", (d) => t += d); c.stderr.on("data", (d) => t += d); c.on("close", (code) => { console.log("== " + k + "\n" + t.trim()); done(code); }); }));
@@ -26,7 +27,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 const STEP = fs.readFileSync("test/browser-duel.mjs", "utf8").match(/const STEP = `([\s\S]*?)`;\r?\n/)[1];
 const server = spawn(process.execPath, ["launcher/serve.mjs", String(PORT)], { stdio: "ignore", env: { ...process.env, RW_NO_OPEN: "1" } });
-const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-pick-" + name)}`, "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+const chrome = spawn(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-pick-" + name)}`, "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
 let exit = 1;
 const problems = [], errors = [];
 const bad = (s) => { problems.push(s); console.log("PROBLEM:", s); };
@@ -98,6 +99,16 @@ try {
       if (now.window) { await shot("window"); bad("a window opened for " + now.title + ": " + (await evalJs(`document.querySelector("#modal").innerText.slice(0, 200)`))); };
       if (now.type === "chooseCards" && now.lit !== now.offered) bad(`${now.lit} cards lit, ${now.offered} offered`);
       await shot("ask" + done);
+      if (CASE.face) { // "one or two targets", only the enemy chosen: cast at once, all the damage there
+        const life = "window.__rw.duel.view.players.find((p) => !p.isHuman).life", was = await evalJs(life);
+        await evalJs('document.querySelector(".seat.them .plate.target-ok").click()'); await sleep(200); await shot("chosen" + done);
+        await click('[data-do="targets"]'); await sleep(900);
+        const after = await evalJs(PROMPT);
+        if (after) bad("asked for targets again: " + after.bar);
+        const hit = await until2(life + " <= " + (was - 2) + " || window.__rw.duel.view.gameOver");
+        console.log("one target: life", was, "->", await evalJs(life)); if (!hit) bad("the damage didn't arrive");
+        done++; continue;
+      }
       const names = await evalJs(`[...new Set(window.__rw.duel.view.zones.flatMap((z) => z.cards.map((c) => c.identity?.name)))]`), before = {};
       for (const n of names.filter(Boolean)) before[n] = await count(n);
       const ids = [], moved = {};
