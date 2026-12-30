@@ -377,19 +377,24 @@ function shopCards(r: Run, rnd: () => number, exclude: string[] = []): ShopCard[
   if (deal) { deal.was = deal.price; deal.price = Math.ceil(deal.price / 2); }
   return cards;
 }
+/** The shelf of relics: two that fit the deck and a cursed one, cheaply. `shown`: those seen before a reroll only come back when there are no others. */
+function shopRelics(r: Run, rnd: () => number, shown: string[] = []) {
+  const p = planeOf(r), relics: Relic[] = [], deck = deckOf(r);
+  const pick = (pool: Relic[]) => {
+    const have = [...r.relics, ...relics.map((y) => y.id)], x = pickRelic(pool, [...have, ...shown], rnd, deck) ?? pickRelic(pool, have, rnd, deck);
+    if (x) relics.push(x);
+    return !!x;
+  };
+  const useful = p.shop.relics.filter((x) => relicFits(x, deck));
+  while (relics.length < SHOP.relics && pick(useful));
+  pick(p.cursedRelics ?? []);
+  return relics.map((x) => ({ id: x.id, price: relicPrice(x.rarity), sold: false }));
+}
 function planeShop(r: Run, rnd: () => number): Pending {
-  const p = planeOf(r), relics: Relic[] = [];
-  const useful = p.shop.relics.filter((x) => relicFits(x, deckOf(r)));
-  while (relics.length < SHOP.relics) {
-    const x = pickRelic(useful, [...r.relics, ...relics.map((y) => y.id)], rnd);
-    if (!x) break;
-    relics.push(x);
-  }
-  const cursed = pickRelic(p.cursedRelics ?? [], r.relics, rnd, deckOf(r)); // and a cursed one, cheaply
-  if (cursed) relics.push(cursed);
+  const p = planeOf(r);
   return {
     kind: "shop", title: p.shop.title, cards: shopCards(r, rnd), removal: null,
-    relics: relics.map((x) => ({ id: x.id, price: relicPrice(x.rarity), sold: false })),
+    relics: shopRelics(r, rnd),
     full: {
       packs: (["normal", "elite"] as const).map((tier) => ({ tier, price: SHOP.packs[tier], sold: false })),
       heal: { ...SHOP.heal, sold: false }, sell: { left: SHOP.sell.count, each: SHOP.sell.each }, reroll: SHOP.reroll, note: "",
@@ -599,7 +604,8 @@ export function buy(r: Run, what: { card?: string; relic?: string; removal?: boo
     if (r.gold < full.reroll) return `You need ${full.reroll} gold.`;
     r.gold -= full.reroll; full.reroll *= 2;
     h.cards = shopCards(r, rndOf(r), h.cards.map((c) => c.name));
-    note("Six other cards from under the counter.");
+    h.relics = shopRelics(r, rndOf(r), h.relics.map((x) => x.id));
+    note("Other cards and relics from under the counter.");
   } else if (what.removal && h.removal != null) {
     if (r.gold < h.removal) return `You need ${h.removal} gold.`;
     const price = h.removal;

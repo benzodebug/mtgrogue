@@ -327,7 +327,11 @@ for (let i = 0; i < runs; i++) {
         for (const x of h.relics) if (rand() < 0.3) R.buy(r, { relic: x.id });
         if (h.full) {
           const did = (k: string, why: string | null) => { if (!why) inc(shopStat.did, k); };
-          if (rand() < 0.3) did("reroll", R.buy(r, { reroll: true }));
+          if (rand() < 0.3) {
+              const was = h.relics.map((x: any) => x.id), why = R.buy(r, { reroll: true }), now = h.relics.map((x: any) => x.id);
+              did("reroll", why);
+              if (!why && (now.length < R.SHOP.relics || new Set(now).size !== now.length || now.some((id: string) => r.relics.includes(id)) || now.every((id: string) => was.includes(id)))) fail(`${tag}: reroll from ${was} to ${now}`);
+            }
           if (rand() < 0.5) { const l = r.life, g = r.gold, why = R.buy(r, { heal: true }); did("heal", why); if (!why && (r.life !== Math.min(r.maxLife, l + 8) || r.gold !== g - 25)) fail(`${tag}: the remedy went wrong`); }
           if (h.full.sell.left && rand() < 0.4) did("sell", R.buy(r, { sell: true }));
           else if (rand() < 0.5) did("pack", R.buy(r, { pack: rand() < 0.5 ? "normal" : "elite" }));

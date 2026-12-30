@@ -90,6 +90,7 @@ try {
   check(s.gold === b.gold - 25 && s.life === 17, "the remedy heals 8 for 25");
   b = s; await click('[data-run="reroll"]'); s = await state();
   check(s.gold === b.gold - 10 && s.shop.full.reroll === 20 && !s.shop.cards.some((c) => c.sold || b.shop.cards.some((x) => x.name === c.name)), "six other cards for 10, the next time 20");
+check(s.shop.relics.length === 3 && !s.shop.relics.some((x) => x.sold || b.shop.relics.some((y) => y.id === x.id)), "and three other relics: " + s.shop.relics.map((x) => x.id));
   await until(PICS, 8000); await shot("used");
   b = s; await click('[data-run="buyPack"]'); s = await state();
   check(s.head === "pack" && s.coll === b.coll + 5 && s.gold === b.gold - 30, "a booster opens on its own screen");

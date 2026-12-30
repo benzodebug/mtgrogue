@@ -389,7 +389,7 @@ export class RunScreen {
           <button class="btn" data-run="deck">Collection & deck</button><button class="btn primary big" data-run="leaveShop">Leave the shop</button></div>
       </div>
       <div class="shop-wares">
-        <div class="shop-row"><span class="tag">Cards</span><button class="btn small" data-run="reroll" ${r.gold < f.reroll ? "disabled" : ""}>Show me others · ◉ ${f.reroll}</button></div>
+        <div class="shop-row"><span class="tag">Cards</span><button class="btn small" data-run="reroll" title="Other cards and other relics" ${r.gold < f.reroll ? "disabled" : ""}>Show me other cards and relics · ◉ ${f.reroll}</button></div>
         <div class="shop-cards">${cards}</div>
         <span class="tag">Relics</span><div class="ware-row relics">${relics || `<p class="hint">You own every relic on this shelf.</p>`}</div>
         <span class="tag">Boosters and services</span><div class="ware-row">${packs}${heal}${sell}</div>
