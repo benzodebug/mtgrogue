@@ -26,6 +26,8 @@ export interface DuelEvents {
   onError(message: string): void;
   /** Whether this prompt passes by itself on that table (smart stops). */
   passes?(prompt: Prompt, view: GameViewDto): boolean;
+  /** The rules engine ended the game although nobody has won: it ran into something it couldn't handle. */
+  onStopped?(): void;
   /** How long the animations on screen still need (ms): the next thing waits for them. */
   busyMs?(): number;
 }
@@ -96,18 +98,28 @@ export class Duel {
       onPrompt: (prompt) => this.receivePrompt(prompt),
       onDisplay: (event) => this.handleDisplay(event),
       onError: (error) => this.events.onError((error as any)?.message ?? String(error)),
+      onEvent: (event) => { if (event === "game:forced_end" && this.engine === engine) this.events.onStopped?.(); },
     });
     this.timings.engineReadyMs = performance.now() - t0;
     if (this.coop) engine.dispose(); // a duel with a friend began meanwhile, with an engine of its own: this one mustn't take its place
     else this.engine = engine;
   }
 
+  /** The newest snapshot from the engine, shown or not. */
+  private newest: GameViewDto | null = null;
+  /** The engine says "game over" to every seat when its game has ended for whatever reason. If nobody has won, it broke down. */
+  private engineSaysOver() {
+    const engine = this.engine;
+    setTimeout(() => { if (engine && this.engine === engine && this.newest && !this.newest.gameOver) { console.error("The rules engine stopped in the middle of a game"); this.events.onStopped?.(); } }, 1200);
+  }
   private receiveState(v: GameViewDto) {
+    this.newest = v;
     if (v.activePlayerId !== this.rawActive) { this.rawActive = v.activePlayerId; this.turnChanged(v); } // real engine time
     this.queue.push({ view: v });
     this.pump();
   }
   private receivePrompt(prompt: Prompt) {
+    if ((prompt.input as { type: string }).type === "gameOver") return this.engineSaysOver();
     this.passed = null;
     if (this.coop) this.partnerPassed = false;
     // with a friend the whole table waits for every answer: what passes by itself is answered before the screen gets there
@@ -133,7 +145,7 @@ export class Duel {
   }
   coopMessage(m: { kind: string; promptId?: number; passed?: boolean; state?: { gameView: GameViewDto }; prompt?: Prompt; error?: { message?: string } }) {
     if (m.kind === "state") this.receiveState(m.state!.gameView);
-    else if (m.kind === "prompt") { if ((m.prompt!.input as { type: string }).type !== "gameOver") this.receivePrompt(m.prompt!); }
+    else if (m.kind === "prompt") this.receivePrompt(m.prompt!);
     else if (m.kind === "closed") {
       // my partner acted first, or both of us passed: this question is settled
       this.passed = null;
@@ -153,7 +165,7 @@ export class Duel {
     this.clearQueue();
     this.rawActive = null;
     this.aiTurnStart = null;
-    this.view = null;
+    this.view = this.newest = null;
     this.prompt = this.passed = null;
     this.partnerPassed = false;
     this.lifeSet.clear();
@@ -262,6 +274,7 @@ export class Duel {
 
   respond(action: PromptOutput) {
     if (!this.engine || !this.prompt) return;
+    if (action.type !== this.prompt.input.type) return console.warn(`an answer to ${action.type} came too late for ${this.prompt.input.type}`); // the engine would give up on it
     const id = promptIdOf(this.prompt);
     if (this.coop && action.type === "chooseAction" && action.output.type === "pass") this.passed = this.prompt;
     this.prompt = null;

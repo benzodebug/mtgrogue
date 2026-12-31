@@ -20,7 +20,7 @@ import { OnlineLink, inviteBase, type LineState } from "./online.ts";
 /** A place at the table, in the engine's order: host, friend, enemy, enemy. */
 export interface CoopSeat { name: string; team: 0 | 1; life: number; art: { name: string; set: string } }
 /** Both pages must be the same version of the game: raise it when the messages change. */
-const PROTOCOL = 7;
+const PROTOCOL = 8;
 const HOST = 0, FRIEND = 1;
 
 export type Msg =
@@ -304,6 +304,9 @@ export class Coop {
     this.game.notReady();
     this.ev.back(why);
   }
+
+  /** The rules engine broke down in the middle of a duel: it starts over (the host's page tells the friend's). */
+  engineStopped() { if (this.duelling) this.broken("The rules engine stopped, so this duel starts over."); }
 
   /** Host: both are ready to fight, so set the table. */
   private async startDuel() {

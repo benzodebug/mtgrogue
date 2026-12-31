@@ -11,6 +11,7 @@ const CASES = {
   sacrifice: { deck: [["Accursed Centaur", 8], ["Altar's Reap", 6], ["Carrion Feeder", 4], ["Swamp", 12]], place: "battlefield", want: /Centaur|Reap|Feeder/, to: "graveyard" },
   splinters: { deck: [["Bone Splinters", 12], ["Walking Corpse", 8], ["Swamp", 10]], want: /Bone Splinters/, two: true },
   onetarget: { deck: [["Electrolyze", 14], ["Island", 8], ["Mountain", 8]], want: /Electrolyze/, face: true },
+  twotargets: { deck: [["Electrolyze", 10], ["Raging Goblin", 8], ["Mountain", 7], ["Island", 5]], want: /Electrolyze/, pair: true },
 };
 if (!process.argv[2]) {
   const runs = Object.keys(CASES).map((k) => new Promise((done) => { const c = spawn(process.execPath, ["test/pick-check.mjs", k]); let t = ""; c.stdout.on("data", (d) => t += d); c.stderr.on("data", (d) => t += d); c.on("close", (code) => { console.log("== " + k + "\n" + t.trim()); done(code); }); }));
@@ -120,6 +121,20 @@ try {
           if ((await ask('.promptbar [data-do="targets"]')) !== "Sacrifice " + mineToo) bad("the button doesn't name the sacrifice");
           await click('.promptbar [data-do="targets"]'); if (!(await until(`window.__rw.duel.prompt?.promptId !== ${JSON.stringify(second.id)}`, 8000))) bad("the sacrifice wasn't taken");
         }
+        done++; continue;
+      }
+      if (CASE.pair) { // a creature and the enemy: both must be hit
+        const creature = await evalJs('(() => { const e = document.querySelector(".field .target-ok[data-card]"); e?.click(); return e?.dataset.card ?? null; })()');
+        if (!creature) { await click('[data-do="cancelTargets"]'); await sleep(500); continue; }
+        const life = "window.__rw.duel.view.players.find((p) => !p.isHuman).life", was = await evalJs(life);
+        await evalJs('document.querySelector(".seat.them .plate.target-ok").click()'); await sleep(200); await shot("chosen" + done);
+        await evalJs("window.__most = 0; clearInterval(window.__t); window.__t = setInterval(() => { for (const s of window.__rw.duel.view?.stack ?? []) if (s.identity.name === 'Electrolyze') window.__most = Math.max(window.__most, s.targets.length); }, 5)");
+        await click('[data-do="targets"]'); await sleep(900);
+        const after = await evalJs(PROMPT); if (after) bad("asked for targets again: " + after.bar);
+        if (!(await until2(life + " <= " + (was - 1) + " || window.__rw.duel.view.gameOver"))) bad("the enemy wasn't hit");
+        const now2 = await evalJs(life), targets = await evalJs("window.__most");
+        console.log("two targets: life", was, "->", now2, "| targets on the stack:", targets); if (targets !== 2) bad("only " + targets + " targets on the stack");
+        if (await evalJs('document.querySelectorAll(".field [data-aim]").length')) bad("a card stays lit");
         done++; continue;
       }
       if (CASE.face) { // "one or two targets", only the enemy chosen: cast at once, all the damage there

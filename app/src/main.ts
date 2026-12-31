@@ -25,6 +25,7 @@ import { sfx, soundState, setVolume, setMuted, setAmbientOn, playAmbient } from 
 import { motion, setMotion, type Motion } from "./motion.ts";
 import { playtest, setPlaytest } from "./playtest.ts";
 import { nextTap } from "./autopay.ts";
+import { assignmentFor, checkSplit } from "./assign.ts";
 import { Coop, keptRun } from "./coop.ts";
 import { TEAM_LIFE } from "./cooprun.ts";
 import type { Plane } from "./planes/types.ts";
@@ -81,6 +82,8 @@ const ui = {
   putBack: new Set<string>(),
   /** Cards clicked on the table or in the hand for a choice of several (pickPlace). */
   picks: new Set<string>(),
+  /** Combat damage being split: how much each blocker gets (assign.ts). */
+  split: null as null | { p: Prompt; need: number[]; own: number[]; give: number[] },
   hoverId: null as string | null,
   fresh: new Set<string>(), // AI permanents that just arrived (glow briefly)
   /** "endTurn": pass through the rest of my turn. "toMyTurn": pass through the AI's turn. Both stop if the AI casts something. */
@@ -215,6 +218,12 @@ const duel = new Duel({
   onError: (msg) => toast(msg),
   busyMs: () => fx.busyMs(),
   passes: (p, v) => passes(p, v),
+  onStopped: () => {
+    if (duel.coop) return coop?.engineStopped();
+    if (ui.screen !== "duel" || !ui.character) return;
+    toast("The rules engine stopped, so this duel starts over.");
+    void newDuel();
+  },
 });
 
 /** Whose turn it is, called out across the table; and the end of the duel, before its window opens. */
@@ -384,12 +393,18 @@ function waitingText(v: GameViewDto): string {
 }
 
 /** Smart stops: pass priority when nothing can be done or the step isn't worth stopping at, and during End turn / To my turn. */
+let prepared: Prompt | null = null;
 function autoRespond() {
   const p = P();
+  if (!duel.view?.stack.length && (!p || p.input.type === "chooseAction")) ui.aimed.clear();
   if (!p || !duel.view) return;
-  if (passes(p, duel.view)) return void setTimeout(pass);
+  // an answer the game gives by itself is for this question only: with a friend another one can be there a moment later
+  const soon = (f: () => void) => setTimeout(() => { if (P() === p) f(); });
+  if (passes(p, duel.view)) return void soon(pass);
+  if (p === prepared) return; // (the page also comes by here when only the partner did something)
+  prepared = p;
   // Forge taps sources one prompt at a time; once the pool covers the cost it waits for a confirm (pay auto:false).
-  if (p.input.type === "payManaCost" && p.input.canConfirmFromPool) setTimeout(() => send({ type: "payManaCost", output: { type: "pay", auto: false } }));
+  if (p.input.type === "payManaCost" && p.input.canConfirmFromPool) soon(() => send({ type: "payManaCost", output: { type: "pay", auto: false } }));
   // Auto-pay: tap the least flexible lands one by one (autopay.ts); costs it can't plan are left to Forge. If the same cost
   // keeps coming back and nothing more was tapped, stop and let the player pay by hand.
   else if (p.input.type === "payManaCost" && ($<HTMLInputElement>("#autoPay").checked || ui.payOnce === p.input.cardId)) {
@@ -406,30 +421,30 @@ function autoRespond() {
       hand: (duel.zone(me.id, "hand")?.cards ?? []).filter(isVisible).filter((c) => c.id !== paying).map((c) => cardInfo(c.identity.name)?.cost ?? ""),
     });
     const life = lifeAction(p.input), mine = duel.view.players.find((x) => x.isHuman)?.life ?? 0;
-    if (tap) setTimeout(() => send({ type: "payManaCost", output: { type: "act", actionId: tap } }));
-    else if (stuck && life && mine > life.amount) setTimeout(() => { toast(`Paid ${life.amount} life for ${(p.input as any).cardName}.`); send({ type: "payManaCost", output: { type: "act", actionId: life.id } }); });
-    else if (ui.payTries < 3) setTimeout(() => send({ type: "payManaCost", output: { type: "pay", auto: true } }));
+    if (tap) soon(() => send({ type: "payManaCost", output: { type: "act", actionId: tap } }));
+    else if (stuck && life && mine > life.amount) soon(() => { toast(`Paid ${life.amount} life for ${(p.input as any).cardName}.`); send({ type: "payManaCost", output: { type: "act", actionId: life.id } }); });
+    else if (ui.payTries < 3) soon(() => send({ type: "payManaCost", output: { type: "pay", auto: true } }));
     else if (ui.payTries === 3) toast(`Couldn't pay ${p.input.manaCost} for ${p.input.cardName} automatically: tap lands yourself, or cancel.`);
   }
   if (p.input.type !== "payManaCost") ui.payKey = ui.payOnce = "";
   const agreed = agreedFor;
   agreedFor = null;
-  if (agreed && p.input.type === "chooseBoolean" && p.sourceCard?.identity.name === agreed && p.input.presentation.title === `Sacrifice ${agreed}`) return void setTimeout(() => send({ type: "chooseBoolean", output: { type: "decision", value: true } }));
+  if (agreed && p.input.type === "chooseBoolean" && p.sourceCard?.identity.name === agreed && p.input.presentation.title === `Sacrifice ${agreed}`) return void soon(() => send({ type: "chooseBoolean", output: { type: "decision", value: true } }));
   // "Choose one" of one (Forge asks which counter Tidepool Vial gives): no choice at all
   const noChoice = p.input;
-  if (isNoChoice(p)) return void setTimeout(() => {
+  if (isNoChoice(p)) return void soon(() => {
     if (noChoice.type === "chooseFromSelection") send({ type: "chooseFromSelection", output: { type: "selectionDecision", chosenIndices: [0] } });
     else if (noChoice.type === "reorder") send({ type: "reorder", output: { type: "reorderDecision", orderedIds: noChoice.items.map((x) => x.id) } });
     else if (noChoice.type === "chooseDamageAssignmentOrder") send({ type: "chooseDamageAssignmentOrder", output: { type: "damageAssignmentOrderDecision", orderedBlockerIds: noChoice.blockerIds } });
   });
-  if (p.input.type === "diceRolled") setTimeout(() => send({ type: "diceRolled", output: { type: "diceRolledAcknowledged" } }));
+  if (p.input.type === "diceRolled") soon(() => send({ type: "diceRolled", output: { type: "diceRolledAcknowledged" } }));
   // Searching the library for a start-of-game relic (Surveyor's Stake) first shows the whole library: skip that look.
   // Forge's note that its AI plays some card of its own deck poorly (Moonmist) is for deck builders, not the player
   if (p.input.type === "revealCards" && /AI can't play these cards/i.test(p.input.presentation?.title ?? "")) {
-    return void setTimeout(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
+    return void soon(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
   }
   if (p.input.type === "revealCards" && duel.view.turn === 1 && duel.view.step === "untap") {
-    setTimeout(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
+    soon(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
   }
   // A choice between identical cards (Surveyor's Stake finding a Forest in a deck of Forests) isn't a choice.
   if (p.input.type === "chooseCards") {
@@ -437,12 +452,12 @@ function autoRespond() {
     const n = Math.min(i.max, Math.max(i.min, 1)); // a search "up to one" takes one
     if (i.cards.length >= n && (i.cards.length === n || pickPlace(p) !== "battlefield") && new Set(i.cards.map((c) => c.identity.name)).size === 1 && (i.min === i.max || /library/i.test(i.presentation.description ?? ""))) {
       const chosenCardIds = i.cards.slice(0, n).map((c) => c.id);
-      setTimeout(() => send({ type: "chooseCards", output: { type: "chooseCardsDecision", chosenCardIds } }));
+      soon(() => send({ type: "chooseCards", output: { type: "chooseCardsDecision", chosenCardIds } }));
     }
   }
   if (p.input.type === "revealCards" && /attack declaration invalid/i.test(p.input.presentation?.title ?? "")) {
     ui.attackRefused = true; // Forge's empty window says nothing: explain it when it asks again (below)
-    return void setTimeout(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
+    return void soon(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
   }
   if (p.input.type === "revealCards" && !(duel.view.turn === 1 && duel.view.step === "untap")) {
     const i = p.input;
@@ -452,7 +467,7 @@ function autoRespond() {
       const now = ui.shown = { title: i.presentation.title, from: p.sourceCard?.identity.name ?? "", cards: i.cards.map((c) => cardHtml({ ...c, visibility: "visible" } as CardView, "", 110)).join("") };
       setTimeout(() => { if (ui.shown === now) { ui.shown = null; renderModal(); } }, 2200 + 600 * Math.min(i.cards.length, 7));
     } else if (i.presentation.title) toast(i.presentation.title);
-    return void setTimeout(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
+    return void soon(() => send({ type: "revealCards", output: { type: "revealCardsAcknowledged" } }));
   }
   if (p.input.type === "chooseAttackers") {
     ui.attackers.clear();
@@ -463,19 +478,22 @@ function autoRespond() {
     for (const c of forced) ui.attackers.add(c.id);
     if (ui.attackRefused) toast(forced.length ? `${[...new Set(forced.map((c) => (isVisible(c) ? c.identity.name : "")))].join(" and ")} must attack if able, so it has to be part of the attack.` : "That attack isn't allowed: a creature has to attack, or can't attack like this. Check the card texts and choose again.");
     // on the way to the second main phase or the end of the turn: no attack (unless a creature has to)
-    if (!forced.length && !ui.attackRefused && (ui.passMode === "main2" || ui.passMode === "endTurn")) setTimeout(() => send({ type: "chooseAttackers", output: { type: "declareAttackers", assignments: [] } }));
+    if (!forced.length && !ui.attackRefused && (ui.passMode === "main2" || ui.passMode === "endTurn")) soon(() => send({ type: "chooseAttackers", output: { type: "declareAttackers", assignments: [] } }));
     else ui.passMode = null;
     ui.attackRefused = false;
   }
   if (p.input.type === "chooseBlockers") { ui.blocks.clear(); ui.pendingBlocker = null; }
   if (p.input.type === "chooseBoardTargets") {
     ui.targets = [];
-    if (targetsDone && p.input.chosenTargets && p.input.chosenTargets >= p.input.minTargets && p.sourceCard?.id === targetsDone) {
-      targetsDone = "";
-      return void setTimeout(() => send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: [] } }));
+    // Forge takes one target per answer and asks again: the others you confirmed follow by themselves, then "that's all"
+    const i = p.input;
+    if (chosenOnes && i.chosenTargets && p.sourceCard?.id === chosenOnes.source) {
+      const next = chosenOnes.rest.shift();
+      if (next && i.candidates.some((t) => t.id === next.id)) return void soon(() => send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: [next] } }));
+      if (i.chosenTargets >= i.minTargets) { chosenOnes = null; return void soon(() => send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: [] } })); }
     }
   }
-  targetsDone = "";
+  chosenOnes = null;
   if (p.input.type === "chooseCards") { ui.picks.clear(); pickAt = performance.now(); }
   if (p.input.type === "mulliganPutBack") ui.putBack.clear();
 }
@@ -503,8 +521,10 @@ function render() {
   fx.beforeDraw();
   combat = combatNow(v);
   board.style.setProperty("--now", `-${Math.round(performance.now() % 60000)}ms`); // looping glows go on where they were
+  heaps.clear();
+  measureRoom();
   // Every region has a fixed slot in the board grid (style.css), so nothing shifts when cards come and go.
-  board.innerHTML = `
+  const draw = () => board.innerHTML = `
     <div class="seat them ${duo}">${foes.map((p) => plate(p, "them")).join("")}</div>
     <div class="opp-hand ${duo}">${duo ? foes.map((p) => `<div>${oppHand(p.id)}${halfName(p.id)}</div>`).join("") : oppHand(foes[0].id)}</div>
     <div class="field them ${duo}">${foes.map((p) => half(p.id, "them")).join("")}</div>
@@ -515,6 +535,8 @@ function render() {
     <div class="stackzone">${stackZone(v, entering)}</div>
     <div class="actionzone">${promptBar()}</div>
     <svg class="arrows"></svg>`;
+  draw();
+  if (measureRoom()) draw(); // the first time, or another window size: the creatures' size goes by the room there is
   seenStack = new Set(v.stack.map((s) => s.id));
   fx.afterDraw();
   armBar(board);
@@ -531,8 +553,8 @@ let seenStack = new Set<string>();
 const BAR_ARM_MS = 450;
 let barSig = "", barAt = 0, barTimer: number | undefined;
 function armBar(board: HTMLElement) {
-  const btns = [...board.querySelectorAll<HTMLElement>(".promptbar [data-do]")];
-  const sig = btns.map((b) => b.dataset.do).join("|") + "#" + (duel.view?.step ?? "") + (duel.view?.turn ?? "") + (/^(chooseBoolean|chooseFromSelection|chooseNumber|chooseColor|mulligan)$/.test(inputType() ?? "") ? P()!.promptId : "");
+  const btns = [...board.querySelectorAll<HTMLElement>(".promptbar [data-do]:not(.step)")];
+  const sig = btns.map((b) => b.dataset.do).join("|") + "#" + (duel.view?.step ?? "") + (duel.view?.turn ?? "") + (/^(chooseBoolean|chooseFromSelection|chooseNumber|chooseColor|mulligan|chooseCombatDamageAssignment)$/.test(inputType() ?? "") ? P()!.promptId : "");
   if (sig !== barSig) { barSig = sig; barAt = performance.now(); }
   const left = BAR_ARM_MS - (performance.now() - barAt);
   if (left <= 0 || !btns.length) return;
@@ -575,7 +597,7 @@ function combatLines(board: HTMLElement): string {
   let lines = "", marks = "";
   for (const a of combat.attackers) {
     const at = box(a.id);
-    if (!at) continue;
+    if (!at || board.querySelector(`.field .perm.under[data-card="${CSS.escape(a.id)}"]`)) continue; // (a heap of tokens: its top one stands for all)
     const mine = duel.isFriend(duel.card(a.id)?.controllerId), edge = mine ? at.top : at.bottom, on = combat.pairs.filter((x) => x.attacker === a.id);
     on.forEach((x, i) => {
       const bl = box(x.blocker);
@@ -819,7 +841,7 @@ function half(ownerId: string, side: "mine" | "them") {
   const others = mine.filter((c) => !c.types.includes("Land") && !c.types.includes("Creature"));
   // the back row: lands in the middle, artifacts and enchantments at its right end (the lands never move for them)
   const back = `<div class="backrow"><div class="cell land-cell">${rowHtml(lands, "lands", "No lands")}</div><div class="cell other-cell">${rowHtml(others, "others", "No artifacts or enchantments")}</div></div>`;
-  const front = rowHtml(creatures, "creatures", "No creatures");
+  const front = creatureRow(creatures, side);
   const rows = side === "them" ? [back, front] : [front, back];
   return `<div class="half ${side}">${side === "mine" ? halfName(ownerId) : ""}${rows.join("")}</div>`;
 }
@@ -829,14 +851,102 @@ function halfName(ownerId: string) {
   const seat = duel.seatOf(ownerId);
   return seat ? `<span class="half-name ${duel.isFriend(ownerId) === duel.myTurn ? "now" : ""}">${esc(ownerId === duel.me?.id ? "You" : seat.name)}</span>` : "";
 }
-function rowHtml(cards: Visible[], cls: string, empty: string) {
-  return `<div class="row ${cls}${cards.length > 7 ? " crowd" : ""}" style="--n:${Math.max(cards.length, 1)};--x:${cards.reduce((n, c) => n + peekOf(c.attachmentIds.length) * c.attachmentIds.length, 0).toFixed(2)}" data-empty="${esc(empty)}">${cards.map(permHtml).join("")}</div>`;
+/** Cards of a row that lie on one heap, by each of their ids. */
+const heaps = new Map<string, string[]>();
+const LEAN = 0.05; // how far each card of a heap sticks out, in card widths
+const chosenId = (id: string) => ui.attackers.has(id) || ui.targets.some((t) => t.id === id) || ui.picks.has(id);
+/** Tokens with no difference between them lie on one heap (user, 2026-12-31). What you chose of them doesn't split it: it says "2/5". */
+function heapsOf(cards: Visible[]): Visible[][] {
+  const out = new Map<string, Visible[]>();
+  for (const c of cards) {
+    const same = !c.identity.isToken || c.attachmentIds.length ? c.id : JSON.stringify([c.identity.name, c.identity.setCode, c.text, c.color, c.power, c.toughness, c.basePower, c.baseToughness, c.damage, c.counters, c.keywords, c.tapped, c.summoningSick,
+      c.isAttacking, c.attackTargetId, c.isTransformed, c.wouldDieInCombat, shields.get(c.id), combat?.pairs.find((x) => x.blocker === c.id || x.attacker === c.id)?.n, !!interactionClass(c), duel.view!.stack.filter((s) => s.targets.some((t) => t.id === c.id)).map((s) => s.id)]);
+    out.set(same, [...(out.get(same) ?? []), c]);
+  }
+  return [...out.values()];
+}
+function heapHtml(cards: Visible[]): string {
+  if (cards.length === 1) return permHtml(cards[0]);
+  const ids = cards.map((c) => c.id), type = inputType(), i = P()?.input as any;
+  for (const id of ids) heaps.set(id, ids);
+  const can = !!interactionClass(cards[0]), several = can && (type === "chooseAttackers" || (type === "chooseCards" && i.max > 1) || (type === "chooseBoardTargets" && i.maxTargets > 1));
+  const picked = can && type !== "chooseAction" ? cards.filter((c) => (type === "chooseAttackers" ? ui.attackers.has(c.id) : chosenId(c.id))) : [];
+  const order = [...picked, ...cards.filter((c) => !picked.includes(c))];
+  const step = (d: string, t: string, on: boolean) => `<button class="btn" data-do="${d}" data-id="${esc(ids[0])}" ${on ? "" : "disabled"}>${t}</button>`;
+  const n = several ? `<span class="heap-ctl">${step("heapLess", "−", picked.length > 0)}<b>${picked.length}/${cards.length}</b>${step("heapMore", "+", picked.length < cards.length)}</span>` : "";
+  // the lowest first; the rest under the third edge only hides there (every card stays in the page: flights and arrows look for it)
+  return `<div class="heap${cards[0].tapped ? " turned" : ""}" style="--k:${Math.min(3, cards.length - 1)}">${order.map((c, k) => permHtml(c, Math.min(3, k), k > 0)).reverse().join("")}<b class="heap-n" title="${cards.length} of them">×${cards.length}</b>${n}</div>`;
+}
+/** One more, or one fewer, of a heap. */
+function heapStep(id: string, by: 1 | -1) {
+  const p = P(), ids = heaps.get(id) ?? [id];
+  if (!p) return;
+  const is = (x: string) => (p.input.type === "chooseAttackers" ? ui.attackers.has(x) : p.input.type === "chooseCards" ? ui.picks.has(x) : ui.targets.some((t) => t.id === x));
+  const x = by > 0 ? ids.find((y) => !is(y)) : [...ids].reverse().find(is);
+  if (!x) return;
+  if (p.input.type === "chooseBoardTargets") return toggleTarget(x);
+  if (p.input.type === "chooseAttackers") { if (by < 0) { ui.attackers.delete(x); ui.attackAt.delete(x); } else { ui.attackers.add(x); if (ui.attackFocus) ui.attackAt.set(x, ui.attackFocus); } }
+  else if (p.input.type === "chooseCards") { if (by < 0) ui.picks.delete(x); else if (ui.picks.size < p.input.max) ui.picks.add(x); }
+  sfx("click");
+  render();
+}
+/** A click on a heap while something is chosen. False: treat it like a single card. */
+function clickHeap(p: Prompt, id: string): boolean {
+  const ids = heaps.get(id), i = p.input;
+  if (!ids) return false;
+  if (i.type === "chooseAttackers") { // all of them attack, or none (− and + for a number)
+    const all = ids.every((x) => ui.attackers.has(x) && (!duel.coop || ui.attackAt.get(x) === ui.attackFocus));
+    for (const x of ids) if (all) { ui.attackers.delete(x); ui.attackAt.delete(x); } else { ui.attackers.add(x); if (ui.attackFocus) ui.attackAt.set(x, ui.attackFocus); }
+    render();
+    return true;
+  }
+  const max = i.type === "chooseCards" ? i.max : i.type === "chooseBoardTargets" ? i.maxTargets : 1;
+  if (max <= 1) return false;
+  const full = i.type === "chooseCards" ? ui.picks.size >= max : ui.targets.length >= max;
+  if (!full && ids.some((x) => !chosenId(x))) heapStep(id, 1);
+  else { for (const x of ids) { ui.picks.delete(x); ui.targets = ui.targets.filter((t) => t.id !== x); } sfx("click"); render(); }
+  return true;
+}
+
+/** The room a side of the field has, measured on the table as it stands. */
+const room = { them: { w: 0, h: 0 }, mine: { w: 0, h: 0 } };
+function measureRoom(): boolean {
+  let changed = false;
+  for (const side of ["them", "mine"] as const) {
+    const e = document.querySelector<HTMLElement>(`#board .field.${side}`);
+    if (!e || !e.clientWidth) continue;
+    const now = { w: duel.coop ? (e.clientWidth - 14) / 2 : e.clientWidth, h: e.clientHeight };
+    if (Math.abs(now.w - room[side].w) > 1 || Math.abs(now.h - room[side].h) > 1) { room[side] = now; changed = true; }
+  }
+  return changed;
+}
+/** Creatures: as big as they can be, in one line or, when that would make them small, in two or three. */
+function creatureRow(cards: Visible[], side: "mine" | "them"): string {
+  const list = heapsOf(cards), { w, h } = room[side], duo = !!duel.coop, gap = duo ? 6 : 10, free = h - (duo ? 70 : 93) - 14;
+  // extra width: what an attached card or the edges of a heap add
+  const extra = (l: Visible[][]) => l.reduce((n, c) => n + (c.length > 1 ? LEAN * Math.min(3, c.length - 1) : peekOf(c[0].attachmentIds.length) * c[0].attachmentIds.length), 0);
+  const lay = (lines: number) => {
+    const per = Math.ceil(list.length / lines), rows = Array.from({ length: lines }, (_, k) => list.slice(k * per, (k + 1) * per)).filter((r) => r.length), crowd = per > (duo ? 4 : 7);
+    const wide = Math.min(...rows.map((r) => (w - gap * per) / (per * (crowd ? 1.22 : 1.4) + extra(r))));
+    // one line may be as high as it always was; more lines have to share the room
+    const high = lines === 1 ? Math.max(duo ? 74 : 94, Math.min(84, free / 1.42)) : (free - 6 * (lines - 1)) / lines / 1.42;
+    return { rows, crowd, size: Math.max(28, Math.min(wide, high, duo ? 84 : 94)) };
+  };
+  let best = lay(1);
+  if (list.length > 3 && w) for (const n of [2, 3]) { const x = lay(n); if (x.size > best.size * 1.08) best = x; }
+  return `<div class="row creatures${best.crowd ? " crowd" : ""}${best.rows.length > 1 ? " lines" : ""}" style="--bf-w:${best.size.toFixed(1)}px" data-empty="No creatures">${best.rows.length > 1 ? best.rows.map((r) => `<div class="line">${r.map(heapHtml).join("")}</div>`).join("") : list.map(heapHtml).join("")}</div>`;
+}
+function rowHtml(all: Visible[], cls: string, empty: string) {
+  const cards = heapsOf(all);
+  return `<div class="row ${cls}${cards.length > 7 ? " crowd" : ""}" style="--n:${Math.max(cards.length, 1)};--x:${cards.reduce((n, [c]) => n + peekOf(c.attachmentIds.length) * c.attachmentIds.length, 0).toFixed(2)}" data-empty="${esc(empty)}">${cards.map(heapHtml).join("")}</div>`;
 }
 
 /** How far each attached card sticks out from under its host, in card widths. */
 const peekOf = (n: number) => (n ? Math.min(0.24, 0.34 / n) : 0);
-function permHtml(c: Visible) {
+/** deep, under: its place in a heap of tokens (0 = on top). */
+function permHtml(c: Visible, deep = 0, under = false) {
   const classes = ["perm"];
+  if (under) classes.push("under");
   if (c.tapped) classes.push("tapped");
   if (c.summoningSick && c.types.includes("Creature")) classes.push("sick");
   if (c.isAttacking) classes.push("attacking");
@@ -857,7 +967,7 @@ function permHtml(c: Visible) {
   // abilities can be activated (Firebreathing's {R}: +1/+0), it can be targeted (Disenchant), and it previews on hover.
   const attached = c.attachmentIds.map((id) => duel.card(id)).filter((x): x is Visible => !!x);
   const peek = peekOf(attached.length);
-  const under = attached.map((a, i) =>
+  const below = attached.map((a, i) =>
     `<div class="att-card ${interactionClass(a)} ${targetedByAi(a.id)}" data-card="${esc(a.id)}"${aimOf(a.id)} style="--i:${i + 1}">${cardHtml(a)}</div>`).join("");
   // two against two: whom it attacks, as a small portrait
   const at = !duel.coop ? null : c.isAttacking ? c.attackTargetId : inputType() === "chooseAttackers" && ui.attackers.has(c.id) ? ui.attackAt.get(c.id) : null;
@@ -877,7 +987,7 @@ function permHtml(c: Visible) {
     if (kws.length || state.length) badges.push(`<span class="badge kw">${kws.map((k) => `<i title="${esc(k.full)}">${k.glyph}</i>`).join("")}${state.join("")}</span>`);
   }
   const col = (c.color || "").replace(/[^WUBRG]/g, "");
-  return `<div class="${classes.join(" ")}" data-card="${esc(c.id)}"${aimOf(c.id)} data-c="${col.length > 1 ? "M" : col || "C"}" style="${pair ? `--pair:${pairColor(pair.n)};` : ""}${peek ? `top:calc(var(--bf-w) * .085);--peek:${peek.toFixed(3)};--att:${attached.length}` : ""}">${cardHtml(c)}${under}${badges.join("")}</div>`;
+  return `<div class="${classes.join(" ")}" data-card="${esc(c.id)}"${aimOf(c.id)} data-c="${col.length > 1 ? "M" : col || "C"}" style="${pair ? `--pair:${pairColor(pair.n)};` : ""}${peek ? `top:calc(var(--bf-w) * .085);--peek:${peek.toFixed(3)};--att:${attached.length}` : ""}${deep ? `left:calc(var(--bf-w) * ${(LEAN * deep).toFixed(2)});top:calc(var(--bf-w) * ${(-LEAN * deep).toFixed(2)})` : ""}">${cardHtml(c)}${below}${badges.join("")}</div>`;
 }
 
 /** The AI's spell/ability targets this: red when it's yours (or you), blue when it's the AI's own. */
@@ -924,7 +1034,7 @@ function askOf(p: Prompt): Ask {
 }
 /** The word a card, player or spell wears while it is chosen, or while a spell is on its way to it. */
 function aimOf(id: string): string {
-  const p = P(), a = p && (ui.targets.some((t) => t.id === id) || (p.input.type === "chooseCards" && ui.picks.has(id))) ? askOf(p) : duel.view?.stack.some((s) => s.targets.some((t) => t.id === id)) ? ui.aimed.get(id) : null;
+  const p = P(), a = p && ((p.input.type === "chooseBoardTargets" && ui.targets.some((t) => t.id === id)) || (p.input.type === "chooseCards" && ui.picks.has(id))) ? askOf(p) : duel.view?.stack.some((s) => s.targets.some((t) => t.id === id)) ? ui.aimed.get(id) : null;
   return a ? ` data-aim="${esc(a.word)}" data-tone="${a.tone}"` : "";
 }
 /** Two choices for one spell (a target, and a creature to sacrifice): which of them this is. */
@@ -941,8 +1051,8 @@ function confirmButton(act: "targets" | "cards", word: string, names: string[], 
   const n = names.length, label = n === 1 ? `${word === "Choose" || word === "Target" ? "Confirm" : word} ${names[0]}` : n ? `${word === "Choose" || word === "Target" ? "Confirm" : word} ${n}${min === max ? ` of ${max}` : ""}` : min ? "Confirm" : "None";
   return `<button class="btn primary say" data-do="${act}" ${n < min ? "disabled" : ""}>${esc(label)}</button>`;
 }
-/** The card whose targets were just finished with Done (fewer than it could have). */
-let targetsDone = "";
+/** Several targets confirmed together: the card that asked, and those the engine hasn't been told yet. */
+let chosenOnes: { source: string; rest: TargetRef[] } | null = null;
 /** When the choice came up: the second click of a double click must not discard a card. */
 let pickAt = 0;
 
@@ -1075,16 +1185,22 @@ function promptBar(): string {
     case "chooseColor":
       return bar(`<b>${esc(pretty(i.presentation.title))}</b>`, `<div class="colors">${i.validColors.map((c) => `<button class="btn" data-do="color" data-v="${esc(c)}" title="${esc(c)}">${manaIcons(c)}</button>`).join("")}</div>`);
     case "chooseCombatDamageAssignment": {
-      // suggested: enough to kill each blocker in turn, what's left goes through (or to the first blocker)
-      let left = i.totalDamage;
-      const give = i.blockerIds.map((id) => { const c = duel.card(id), n = Math.min(left, Math.max(1, Number(c?.toughness ?? 1) - Number(c?.damage ?? 0))); left -= n; return n; });
-      if (!i.defenderId && give.length) { give[0] += left; left = 0; }
-      const line = (name: string, id: string, n: number) => `<label class="assign"><span>${esc(name)}</span><input type="number" data-assign="${esc(id)}" min="0" max="${i.totalDamage}" value="${n}"></label>`;
-      return bar(`<b>Assign ${i.totalDamage} combat damage</b>${i.blockerIds.map((id, n) => line(duel.card(id)?.identity.name ?? id, id, give[n])).join("")}${i.defenderId ? line(duel.playerName(i.defenderId), i.defenderId, left) : ""}`, `<button class="btn primary" data-do="assign">Confirm</button>`);
+      // suggested: enough to kill each blocker in turn, what's left goes through. Only splits the engine allows can be confirmed
+      const s = splitOf(p)!, { through, short } = checkSplit(i, s.need, s.give), name = (id: string) => duel.card(id)?.identity.name ?? "?";
+      const lines = i.blockerIds.map((id, n) => `<span class="assign" data-assign="${esc(id)}"><span>${esc(name(id))}</span><button class="btn step" data-do="give" data-v="${n}:-1" ${s.give[n] ? "" : "disabled"}>−</button><b>${s.give[n]}</b><button class="btn step" data-do="give" data-v="${n}:1" ${through > 0 ? "" : "disabled"}>+</button></span>`).join("");
+      const rest = i.defenderId ? `<span class="assign through"><span>${esc(duel.coop ? "The enemy team" : duel.playerName(i.defenderId))}</span><b>${through}</b></span>` : "";
+      const why = short >= 0 ? (s.need[short] > i.totalDamage ? `${name(i.blockerIds[short])} can't be killed by this, so nothing gets past it.` : `${name(i.blockerIds[short])} needs ${s.need[short]} before damage can go through.`) : !i.defenderId && through ? `${through} left to assign.` : "";
+      return bar(`<b>${esc(i.attackerId ? name(i.attackerId) : "Your creature")}: assign ${i.totalDamage} damage</b>${lines}${rest}${why ? `<small class="warn">${esc(why)}</small>` : ""}`, `<button class="btn primary" data-do="assign" ${why ? "disabled" : ""}>Confirm</button>`);
     }
   }
   if (isNoChoice(p) || i.type === "diceRolled") return `<div class="promptbar waiting"><span class="msg">Moving on…</span></div>`;
   return bar("Choose in the tray below.", "");
+}
+/** The split of combat damage on the table right now; it begins as the suggested one. */
+function splitOf(p: Prompt) {
+  if (p.input.type !== "chooseCombatDamageAssignment") return null;
+  if (ui.split?.p !== p) { const a = assignmentFor(p.input, (id) => duel.card(id), (id) => shields.has(id)); ui.split = { p, need: a.need, own: a.give, give: [...a.give] }; }
+  return ui.split;
 }
 const bar = (msg: string, buttons: string) => `<div class="promptbar"><span class="msg">${msg}</span><div class="buttons">${buttons}</div></div>`;
 
@@ -1298,6 +1414,7 @@ function clickCard(id: string, ev: MouseEvent) {
   const p = P();
   if (!p) return;
   const i = p.input;
+  if (interactionClass(duel.card(id) ?? ({ id } as Visible)) && clickHeap(p, id)) return;
   switch (i.type) {
     case "chooseAction": {
       const acts = actionsFor(id).filter((a) => a.type !== "undoMana");
@@ -1622,7 +1739,7 @@ document.addEventListener("click", (ev) => {
   const doEl = t.closest<HTMLElement>("[data-do]");
   const p = P();
   if (doEl) {
-    if (doEl.closest(".promptbar") && barArming()) return;
+    if (doEl.closest(".promptbar") && doEl.dataset.do !== "give" && barArming()) return;
     const d = doEl.dataset.do!;
     if (d === "new") return void newDuel();
     if (d === "menu") return void toMenu();
@@ -1664,7 +1781,7 @@ document.addEventListener("click", (ev) => {
         return i.type === "chooseAttackers" ? send({ type: "chooseAttackers", output: { type: "declareAttackers", assignments: [] } }) : pass();
       }
       case "toMyTurn": ui.passMode = "toMyTurn"; return pass();
-      case "autopay": if (i.type === "payManaCost") { ui.payOnce = i.cardId; ui.payKey = ""; autoRespond(); } return;
+      case "autopay": if (i.type === "payManaCost") { ui.payOnce = i.cardId; ui.payKey = ""; prepared = null; autoRespond(); } return;
       case "payLife": { const a = lifeAction(i); return a ? send({ type: "payManaCost", output: { type: "act", actionId: a.id } }) : undefined; }
       case "cancelPay": return send({ type: "payManaCost", output: { type: "cancel" } });
       case "allAttack": for (const a of i.attackers) { ui.attackers.add(a.attackerId); if (!ui.attackAt.has(a.attackerId) && ui.attackFocus) ui.attackAt.set(a.attackerId, ui.attackFocus); } return render();
@@ -1679,9 +1796,9 @@ document.addEventListener("click", (ev) => {
       case "clearBlocks": ui.blocks.clear(); ui.pendingBlocker = null; return render();
       case "block": ui.blocksDone = duel.view?.turn ?? 0; return send({ type: "chooseBlockers", output: { type: "declareBlockers", assignments: [...ui.blocks].map(([blockerId, attackerId]) => ({ blockerId, attackerId })) } });
       case "targets":
-        targetsDone = ui.targets.length && i.maxTargets > 1 ? p.sourceCard?.id ?? "" : "";
+        chosenOnes = ui.targets.length && i.maxTargets > 1 && p.sourceCard ? { source: p.sourceCard.id, rest: ui.targets.slice(1) } : null;
         for (const t of ui.targets) ui.aimed.set(t.id, askOf(p));
-        return send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: ui.targets } });
+        return send({ type: "chooseBoardTargets", output: { type: "boardTargets", chosen: ui.targets.slice(0, 1) } });
       case "pickTarget": return toggleTarget(doEl.dataset.id!);
       case "cancelTargets": return send({ type: "chooseBoardTargets", output: { type: "cancel" } });
       case "putBack": return send({ type: "mulliganPutBack", output: { type: "mulliganPutBackDecision", cardIds: [...ui.putBack] } });
@@ -1703,10 +1820,18 @@ document.addEventListener("click", (ev) => {
       }
       case "number": return send({ type: "chooseNumber", output: { type: "numberDecision", chosenNumber: Number($<HTMLInputElement>("#num").value) } });
       case "color": return send({ type: "chooseColor", output: { type: "colorDecision", chosenColors: { [doEl.dataset.v!]: i.amount } } });
+      case "give": {
+        const s = splitOf(p), [k, by] = doEl.dataset.v!.split(":").map(Number);
+        if (!s || s.give[k] + by < 0 || s.give.reduce((a, b) => a + b, 0) + by > i.totalDamage) return;
+        s.give[k] += by;
+        return render();
+      }
+      case "heapMore": case "heapLess": return heapStep(doEl.dataset.id!, d === "heapMore" ? 1 : -1);
       case "assign": {
-        const assignments = [...document.querySelectorAll<HTMLInputElement>("[data-assign]")].map((x) => ({ assigneeId: x.dataset.assign!, damage: Number(x.value) || 0 }));
-        const total = assignments.reduce((n, a) => n + a.damage, 0);
-        if (total !== i.totalDamage) return toast(`Assign exactly ${i.totalDamage} damage (now ${total}).`);
+        const s = splitOf(p)!, { through, short } = checkSplit(i, s.need, s.give);
+        if (short >= 0 || (through && !i.defenderId)) return;
+        // the suggested split is left to the engine (an empty answer), which can't get it wrong
+        const assignments = s.give.every((n, k) => n === s.own[k]) ? [] : [...i.blockerIds.map((id: string, k: number) => ({ assigneeId: id, damage: s.give[k] })), ...(through ? [{ assigneeId: i.defenderId, damage: through }] : [])];
         return send({ type: "chooseCombatDamageAssignment", output: { type: "combatDamageAssignmentDecision", assignments } });
       }
       case "reorder": return send({ type: "reorder", output: { type: "reorderDecision", orderedIds: ui.scry?.order ?? i.items.map((x: any) => x.id) } });
