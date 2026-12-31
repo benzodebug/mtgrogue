@@ -49,7 +49,7 @@ if (process.env.RW_JOB) {
       else {
         R.setDeck(r, R.suggestedDeck(r, ch));
         const set = R.duelSetup(r, ch), stage = set.enemy.tier === "boss" ? "boss" : r.step === 0 ? "first" : set.enemy.tier === "elite" ? "elite" : "second";
-        const res = await playOne({ id: set.enemy.id, name: set.enemy.name, tier: set.enemy.tier, life: startingLifeOf(set.ai), deck: set.theirDeck, curses: set.ai.relics, start: { openingLand: set.ai.openingLand, openingCreatures: set.ai.openingCreatures } }, set.myDeck, set.me, 120);
+        const res = await playOne({ id: set.enemy.id, name: set.enemy.name, tier: set.enemy.tier, life: startingLifeOf(set.ai), deck: set.theirDeck, curses: set.ai.relics, start: { openingLand: set.ai.openingLand } }, set.myDeck, set.me, 120);
         fights.push({ stage, foe: set.enemy.id, won: res.won, start: startingLifeOf(set.me), left: res.myLife, theirs: res.oppLife, turns: res.turns, sent: res.sent, ready: res.ready, theirBoard: res.theirBoard, myBoard: res.myBoard, myLands: res.myLands, myHand: res.myHand, myLibrary: res.myLibrary, note: res.note?.slice(0, 200) });
         if (res.won === null) end = "unfinished";
         else { R.finishFight(r, res.won, res.myLife); if (!res.won) end = "lost"; else if (stage === "boss") end = "cleared"; }

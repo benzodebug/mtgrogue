@@ -26,6 +26,7 @@ export const RELIC_ART: Record<string, Art> = {
   sunrise_tonic: art("Elixir of Immortality", "C21"),
   watchtower_bell: art("Temple Bell", "C16"),
   empty_hand_idol: art("Jade Idol", "CHK"),
+  rivals_abundance: art("Exploration", "USG"),
   mires_patience: art("Bojuka Bog", "SOC"),
   // Innistrad
   crimson_moon: art("Blood Moon", "2XM"),

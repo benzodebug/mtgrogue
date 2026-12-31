@@ -24,7 +24,7 @@ if (process.env.RW_JOB) {
     R.setDeck(r, R.suggestedDeck(r, ch));
     const set = R.duelSetup(r, ch);
     set.ai.baseLife += Number(process.env.RW_LIFE ?? 0);
-    const res = await playOne({ id, name: foe.name, tier: foe.tier, life: startingLifeOf(set.ai), deck: set.theirDeck, curses: set.ai.relics, start: { openingLand: set.ai.openingLand, openingCreatures: set.ai.openingCreatures } }, set.myDeck, set.me, 120);
+    const res = await playOne({ id, name: foe.name, tier: foe.tier, life: startingLifeOf(set.ai), deck: set.theirDeck, curses: set.ai.relics, start: { openingLand: set.ai.openingLand } }, set.myDeck, set.me, 120);
     fs.appendFileSync(process.env.RW_OUT!, JSON.stringify({ id, ch: ch.id, won: res.won, turns: res.turns, left: res.myLife, theirs: res.oppLife, life: startingLifeOf(set.ai), mine: startingLifeOf(set.me), sent: res.sent, ready: res.ready }) + "\n");
   }
   process.exit(0);

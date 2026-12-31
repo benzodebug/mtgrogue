@@ -219,6 +219,17 @@ button.ph { border: 0; background: none; cursor: pointer; }
 :root[data-motion="full"] .stack-top.enter { animation: none; } /* fx.ts flies the card in */
 @keyframes stackIn { from { opacity: 0; transform: translateY(-36px) scale(.72); } }
 .stack-rest { display: flex; gap: 4px; }
+/* the top card is as big as its place allows, whatever stands under it: text, target, the rest of the stack */
+.stackzone { container-type: size; }
+.stack-top .card { --w: clamp(72px, calc((100cqh - 40px - var(--st-text, 0px) - var(--st-aim, 0px) - var(--st-more, 0px)) / 1.4), 172px) !important; }
+.stack-top:has(.what) { --st-text: 92px; } .stack-top:has(.tgt) { --st-aim: 26px; } .stack-top:has(+ .stack-rest) { --st-more: 104px; }
+@container (max-height: 325px) { .stack-top:has(+ .stack-rest) { --st-text: 0px; } .stack-top:has(+ .stack-rest) .what { display: none !important; } }
+@container (max-height: 270px) { /* a low window: the rest of the stack stands at the left */
+  .stack-top:has(.what) { --st-text: 42px !important; } .stack-top:has(+ .stack-rest) { --st-text: 0px !important; } .stack-top .what { -webkit-line-clamp: 2 !important; }
+  .stack-top:has(+ .stack-rest) { --st-more: 22px; }
+  .stack-rest { position: absolute; left: 4px; top: 22px; flex-direction: column; } .stack-rest .stack-pick + .stack-pick { margin-top: -52px; }
+}
+.stack-top .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden; }
 .stack-rest .stack-pick { position: relative; }
 .stack-rest .ord { position: absolute; left: -4px; top: -6px; min-width: 16px; height: 16px; border-radius: 8px; display: grid; place-items: center; font: 700 10px var(--display); background: #0b0d11; border: 1px solid var(--line-strong); color: var(--gold-hi); }
 .stack-top .resolves { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
@@ -1128,7 +1139,7 @@ body.in-run #newGameBtn { display: none; } /* a run duel can't be replayed */
   .hero-info { gap: 8px; padding: 12px 20px; }
   .sig-cards { --sig: 76px; margin: 4px 0 6px; }
 }
-@media (max-height: 760px) { .hero-info .hint { display: none; } .hero-info .lobby .hint { display: block; } .sig-cards { --sig: 64px; } .stack-top .card { --w: 128px !important; } .stack-top .what { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; } }
+@media (max-height: 760px) { .hero-info .hint { display: none; } .hero-info .lobby .hint { display: block; } .sig-cards { --sig: 64px; } .stack-top:has(.what) { --st-text: 58px; } .stack-top .what { -webkit-line-clamp: 3; } }
 @media (max-height: 700px) { .sel-head { display: none; } .hero-info { gap: 5px; padding: 8px 20px; } }
 /* narrow windows: picture above, text below */
 @media (max-width: 860px) {

@@ -38,4 +38,5 @@ function start(n: number): Promise<string> {
 let next = 0, bad = 0;
 await Promise.all(Array.from({ length: atOnce }, async () => { while (next < games) { const n = next++, wrong = await start(n); if (wrong) { bad++; console.log("PROBLEM", n, wrong); } } }));
 console.log(bad ? `${bad} PROBLEMS of ${games}` : `first OK: the player began all ${games} duels`);
+await new Promise((r) => setTimeout(r, 2000)); // the engines' workers have to be gone, or leaving can hang
 process.exit(bad ? 1 : 0);

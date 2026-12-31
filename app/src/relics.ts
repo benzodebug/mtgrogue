@@ -267,6 +267,21 @@ export const CURSES: Record<string, Relic> = {
   },
 };
 
+/**
+ * What every elite and boss has on its side, shown like a signature ability (user, 2026-12-31: instead of creatures in play at the start).
+ * Their decks have 30 to 35 cards, so the extra card stops near the end: otherwise a long duel is lost by an empty library.
+ */
+export const ABUNDANCE: Relic = {
+  id: "rivals_abundance", name: "Rival's Abundance", rarity: "S", kind: "signature", glyph: "❖",
+  text: "Elites and bosses have more to work with: they draw an extra card each turn (until ten cards are left in their library) and may play an extra land each turn.",
+  script: [
+    "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ You | TriggerZones$ Command | CheckSVar$ RWLeft | SVarCompare$ GT10 | Static$ True | Execute$ TrigMore | TriggerDescription$ At the beginning of your draw step, if your library has more than ten cards, draw an additional card.",
+    "SVar:TrigMore:DB$ Draw | Defined$ You | NumCards$ 1",
+    "SVar:RWLeft:Count$InYourLibrary",
+    "S:Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | EffectZone$ Command | Description$ You may play an additional land on each of your turns.",
+  ],
+};
+
 const SEAT_NAMES = ["Roguewalker Seat of the Wanderer", "Roguewalker Seat of the Rival", "Roguewalker Seat of the Companion", "Roguewalker Seat of the Second Rival"]; // you, the AI; with a friend: host, enemy, friend, enemy
 /**
  * The player always goes first (user, 2026-12-30). Forge gives the first turn to whoever has a card of exactly this name in the
@@ -283,7 +298,7 @@ export const relicRarity = (r: Relic) => (r.curse || r.kind === "plane" || r.kin
 export const relicTone = (r: Relic) => { const x = relicRarity(r); return x ? `ra-${x.toLowerCase()}` : ""; };
 const REGISTRY = new Map<string, Relic>();
 export function registerRelics(list: Relic[]) { for (const r of list) REGISTRY.set(r.id, r); }
-registerRelics([...Object.values(RELICS), ...Object.values(CURSES)]);
+registerRelics([...Object.values(RELICS), ...Object.values(CURSES), ABUNDANCE]);
 export const allRelics = () => [...REGISTRY.values()];
 export const relicById = (id: string) => REGISTRY.get(id) ?? null;
 export const relicByName = (name: string) => [...REGISTRY.values()].find((r) => r.name === name) ?? null;

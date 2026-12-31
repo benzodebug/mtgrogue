@@ -6,13 +6,13 @@
 //   choice, or an event.
 import { imageByName, artCrop, relicPic } from "./cardimg.ts";
 import { cardInfo, powerOf, total, majorType, RARITY_NAMES, isBasic } from "./cards.ts";
-import { relicById, relicsIn, relicRarity, relicTone, type Relic } from "./relics.ts";
+import { ABUNDANCE, relicById, relicsIn, relicRarity, relicTone, type Relic } from "./relics.ts";
 import { CHARACTERS } from "./characters.ts";
 import { planeById, enemyById, PLANES_PER_RUN, type Plane, type Enemy } from "./planes/index.ts";
 import type { StepKind, RewardConfig } from "./planes/types.ts";
 import { enemyLife, easeOf, PLAYER,
   run, planeOf, collectionOf, deckOf, fightEnemy, eventOf, eventChoices, chooseEvent, chooseRoute, takeReward, resolvePick,
-  pickable, buy, leaveShop, choosePlane, ackText, ackPack, ackDeck, ackRelic, openingPacks, deckSizeOk, minDeckOf, filledDeck, setDeck, type Run, type Pending, type ShopFull, headStartText,
+  pickable, buy, leaveShop, choosePlane, ackText, ackPack, ackDeck, ackRelic, openingPacks, deckSizeOk, minDeckOf, filledDeck, setDeck, type Run, type Pending, type ShopFull, enemyRelics,
   RELIC_ODDS,
 } from "./run.ts";
 import type { PackWrap } from "./startpacks.ts";
@@ -194,7 +194,7 @@ export class RunScreen {
     const e2 = f.second ? enemyById(f.second.enemyId)! : null, foes = e2 ? [e, e2] : [e], art2 = e2 && this.enemyArt(e2);
     const life = enemyLife(e, f.lifeDelta) + (e2 ? enemyLife(e2, f.second!.lifeDelta) : 0);
     const mate = r.co ? this.hooks.friend() : null, mateReady = mate?.run?.co?.vote === "fight" && mate.run.co.seq === r.co!.seq, iAmReady = r.co?.vote === "fight";
-    const extras = foes.flatMap((x) => [x.signature, ...(x.curses ?? [])]).filter((x): x is Relic => !!x).map((x) => `<div class="relic-card ${x.curse ? "curse" : "sig"}"><div class="medal">${esc(x.glyph)}${relicPic(x.id)}</div><div><span class="tag">${x.curse ? "Curse" : "Signature ability"}</span><b>${esc(x.name)}</b><p>${esc(x.text)}</p></div></div>`).join("");
+    const extras = [...new Set(foes.flatMap(enemyRelics))].map((x) => `<div class="relic-card ${x.curse ? "curse" : "sig"}"><div class="medal">${esc(x.glyph)}${relicPic(x.id)}</div><div><span class="tag">${x.curse ? "Curse" : x === ABUNDANCE ? "Every elite and boss" : "Signature ability"}</span><b>${esc(x.name)}</b><p>${esc(x.text)}</p></div></div>`).join("");
     const myLife = r.life + r.relics.concat(r.curses, mate?.run ? [...mate.run.relics, ...mate.run.curses] : []).map(relicById).reduce((n, x) => n + (x?.startLife ?? 0), 0);
     const ok = deckSizeOk(r);
     return `<div class="encounter ${e.tier} c-${e.colors[0]}">
@@ -203,7 +203,7 @@ export class RunScreen {
         <div class="enc-tags">${this.tierTag(e, f.elite)}${this.dots(e.difficulty)}<span class="arch">${foes.map((x) => esc(x.archetype)).join(" · ")}</span></div>
         <h2>${foes.map((x) => esc(x.name)).join(" <small>and</small> ")}</h2><p class="enc-title">${foes.map((x) => esc(x.title)).join(" · ")}</p>
         ${foes.map((x) => `<p>${esc(x.blurb)}</p>`).join("")}
-        <div class="facts"><div><span>Their life</span><b>${life}</b><small>${e2 ? (e.tier === "common" ? "shared; each starts with a land in play" : `shared; ${esc(e.name)} ${esc(headStartText(e).toLowerCase())}`) : esc(headStartText(e).toLowerCase())}</small></div><div><span>Your life</span><b>${myLife}</b><small>${myLife !== r.life ? "with relics and curses" : "carries over"}</small></div><div><span>Their colours</span><b>${[...new Set(foes.flatMap((x) => [...x.colors]))].map((c) => COLOR_GLYPH[c]).join(" ")}</b><small>${foes.map((x) => x.deck.cards.reduce((n, c) => n + c.count, 0)).join(" + ")} cards</small></div></div>
+        <div class="facts"><div><span>Their life</span><b>${life}</b><small>${e2 ? "shared; each starts with a land in play" : "starts with a land in play"}</small></div><div><span>Your life</span><b>${myLife}</b><small>${myLife !== r.life ? "with relics and curses" : "carries over"}</small></div><div><span>Their colours</span><b>${[...new Set(foes.flatMap((x) => [...x.colors]))].map((c) => COLOR_GLYPH[c]).join(" ")}</b><small>${foes.map((x) => x.deck.cards.reduce((n, c) => n + c.count, 0)).join(" + ")} cards</small></div></div>
         ${extras}
         ${this.relicCardHtml(p.modifier, "Plane modifier")}
         <p class="hint">You begin every duel with ${PLAYER.openingCards === 1 ? "an extra card" : `${PLAYER.openingCards} extra cards`}. ${e.tier === "boss" ? "Beating the boss heals you to full." : "The life you have left carries over to the next fight."}</p>
@@ -231,7 +231,7 @@ export class RunScreen {
           <div class="enc-tags">${this.tierTag(e, o.elite)}${this.dots(e.difficulty)}</div>
           <h3>${foes.map((x) => esc(x.name)).join(" <small>and</small> ")}</h3><p class="enc-title">${foes.map((x) => esc(x.title)).join(" · ")}</p>
           <p>${esc(e.blurb)}</p>
-          <ul class="route-facts"><li>${foes.reduce((n, x) => n + enemyLife(x, easeOf(r, x).lifeDelta), 0)} life${e2 ? " together" : ""} · ${foes.map((x) => esc(x.archetype)).join(" · ")}</li><li>${esc(headStartText(e))}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw, o.elite))}</li>${foes.map((x) => x.signature ? `<li>${esc(x.signature.name)}: ${esc(x.signature.text)}</li>` : "").join("")}</ul>
+          <ul class="route-facts"><li>${foes.reduce((n, x) => n + enemyLife(x, easeOf(r, x).lifeDelta), 0)} life${e2 ? " together" : ""} · ${foes.map((x) => esc(x.archetype)).join(" · ")}</li><li>Starts with a land in play${e.tier === "common" ? "" : "; draws an extra card and may play an extra land each turn"}</li><li>Reward: ${esc(this.rewardText(planeOf(r), rw, o.elite))}</li>${foes.map((x) => x.signature ? `<li>${esc(x.signature.name)}: ${esc(x.signature.text)}</li>` : "").join("")}</ul>
           ${theirs ? this.voteNote(`${mate!.name} wants this path.`) : ""}
           <button class="btn ${o.elite ? "danger" : "primary"} big" data-run="route" data-elite="${o.elite ? 1 : 0}" ${mine ? "disabled" : ""}>${mine ? "Your choice" : o.elite ? "Take the elite path" : "Take the safer path"}</button>
         </div>

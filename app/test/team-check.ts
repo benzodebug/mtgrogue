@@ -16,10 +16,10 @@ import { INNISTRAD } from "../src/planes/innistrad.ts";
 import { PLANES, enemiesOf } from "../src/planes/index.ts";
 import { CHARACTERS } from "../src/characters.ts";
 import { setOf } from "../src/cards.ts";
-import { allRelics, seatSetup, type Loadout, type Relic } from "../src/relics.ts";
+import { ABUNDANCE, allRelics, seatSetup, type Loadout, type Relic } from "../src/relics.ts";
 
 const relicMode = process.argv[4] === "relics", part = Number(process.argv[5] ?? 0), parts = Number(process.argv[6] ?? 1), RELIC_TURNS = 9, EACH = 5;
-const foesCards = [...new Set(PLANES.flatMap((p) => [p.modifier, ...enemiesOf(p).flatMap((e) => [e.signature, ...(e.curses ?? [])])]).filter((x): x is Relic => !!x))];
+const foesCards = [...new Set(PLANES.flatMap((p) => [p.modifier, ...enemiesOf(p).flatMap((e) => [e.signature, ...(e.curses ?? [])]), ABUNDANCE]).filter((x): x is Relic => !!x))];
 const oursCards = allRelics().filter((x) => !foesCards.includes(x) || x.curse).filter((_, i) => i % parts === part), theirCards = foesCards.filter((_, i) => i % parts === part);
 const mod = process.env.RW_MOD ? PLANES.map((p) => p.modifier).find((m) => m.id === process.env.RW_MOD)! : null, MOD_TURNS = 14;
 const games = relicMode ? Math.ceil(oursCards.length / (2 * EACH)) : Number(process.argv[2] ?? 4), atOnce = Number(process.argv[3] ?? 2), LIFE = 30, SECONDS = 240;
