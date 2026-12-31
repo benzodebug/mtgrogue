@@ -87,6 +87,9 @@ for (let i = 0; i < runs; i++) {
     if (a.charId !== chars[0] || b.charId !== chars[1]) fail(`${tag} ${when}: characters mixed up`);
     if (!a.result && (a.life < 1 || a.life > a.maxLife || a.maxLife < C.TEAM_LIFE)) fail(`${tag} ${when}: life ${a.life}/${a.maxLife}`);
     if (a.fight && (!a.fight.second || a.fight.second.enemyId === a.fight.enemyId || !enemyById(a.fight.second.enemyId))) fail(`${tag} ${when}: no second enemy`);
+    const tiers = (x?: string, y?: string) => [x, y].map((id) => enemyById(id ?? "")?.tier).join("+"), proper = ["common+common", "elite+elite", "boss+elite"];
+    if (a.fight && !a.fight.fromEvent && !proper.includes(tiers(a.fight.enemyId, a.fight.second?.enemyId))) fail(`${tag} ${when}: the enemies are ${tiers(a.fight.enemyId, a.fight.second?.enemyId)}`);
+    for (const o of a.node.options ?? []) if (tiers(o.enemyId, o.second) !== (o.elite ? "elite+elite" : "common+common") || o.enemyId === o.second) fail(`${tag} ${when}: a road leads to ${o.enemyId} and ${o.second}`);
     if (a.maxLife > C.TEAM_LIFE) tally.moreLife++;
   };
 

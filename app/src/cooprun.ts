@@ -245,7 +245,7 @@ export class CoopRun {
     const wants = [r.co!.wants, f.co!.wants].filter((w): w is FightPlan => !!w);
     if (wants.length) {
       // an event of one of them leads to a fight: both fight it (two different ones: both enemies at once)
-      const [a, b] = wants, other = b && b.enemyId !== a.enemyId ? { enemyId: b.enemyId, lifeDelta: b.lifeDelta, cutCards: b.cutCards } : secondOf(r, drawSecond(r, [a.enemyId], rndOf(r)));
+      const [a, b] = wants, other = b && b.enemyId !== a.enemyId ? { enemyId: b.enemyId, lifeDelta: b.lifeDelta, cutCards: b.cutCards } : secondOf(r, drawSecond(r, a.enemyId, rndOf(r)));
       return this.make({ ...next, k: "fight", fight: { ...a, second: other } });
     }
     if (r.step >= planeOf(r).steps.length - 1) return;

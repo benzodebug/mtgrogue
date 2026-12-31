@@ -308,10 +308,11 @@ export const easeOf = (r: Run, e: Enemy) => planeOf(r).ease[r.step === 0 && e.ti
 /** Every enemy has this many times the life written in its plane's file (user, 2026-12-29). */
 const ENEMY_LIFE = 2;
 export const enemyLife = (e: Enemy, lifeDelta: number) => ENEMY_LIFE * Math.max(5, e.life + lifeDelta);
-/** With a friend: a common enemy at the other one's side. */
+/** With a friend: the enemy at the other one's side. */
 export const secondOf = (r: Run, id: string) => { const e = enemyById(id)!, { lifeDelta, cutCards } = easeOf(r, e); return { enemyId: id, lifeDelta, cutCards }; };
-export function drawSecond(r: Run, notThese: string[], rnd: () => number) {
-  const free = planeOf(r).commonEnemies.filter((e) => !notThese.includes(e.id));
+/** Who that is (user, 2026-12-31): two ordinary enemies, two elites, or the boss and an elite. */
+export function drawSecond(r: Run, first: string, rnd: () => number) {
+  const p = planeOf(r), free = (enemyById(first)!.tier === "common" ? p.commonEnemies : p.eliteEnemies).filter((e) => e.id !== first);
   return pickOne(freshEnemies(r, free), rnd)!.id;
 }
 export function fightPlan(r: Run, e: Enemy, opts: Partial<FightPlan> = {}): FightPlan {
@@ -339,9 +340,9 @@ export function drawNode(r: Run): RunNode {
     const normal = pickOne(freshEnemies(r, p.commonEnemies), rnd)!;
     const elite = pickOne(freshEnemies(r, p.eliteEnemies), rnd)!;
     node.options = [{ enemyId: normal.id, elite: false }, { enemyId: elite.id, elite: true }];
-    if (r.co) for (const o of node.options) o.second = drawSecond(r, [normal.id], rnd);
+    if (r.co) for (const o of node.options) o.second = drawSecond(r, o.enemyId, rnd);
   }
-  if (r.co && node.enemyId) node.second = drawSecond(r, [node.enemyId], rnd);
+  if (r.co && node.enemyId) node.second = drawSecond(r, node.enemyId, rnd);
   return node;
 }
 
