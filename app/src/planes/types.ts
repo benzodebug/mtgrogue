@@ -3,6 +3,8 @@
 // in planes/index.ts; nothing in the engine is plane-specific.
 import type { Decklist } from "../decks.ts";
 import type { Relic } from "../relics.ts";
+import type { GameSpec, Prize } from "../eventgames.ts";
+import type { Icon } from "../icons.ts";
 
 export type Tier = "common" | "elite" | "boss";
 
@@ -150,7 +152,7 @@ export interface Plane {
 }
 
 // ---- events ------------------------------------------------------------------------------------------------------
-export type EventCategory = "exploration" | "character" | "treasure" | "card" | "upgrade" | "removal" | "healing" | "shop" | "risk" | "sacrifice" | "special";
+export type EventCategory = "exploration" | "character" | "treasure" | "card" | "upgrade" | "removal" | "healing" | "shop" | "risk" | "sacrifice" | "special" | "game" | "bond";
 
 export interface GameEvent {
   id: string;
@@ -162,7 +164,48 @@ export interface GameEvent {
   title: string;
   art: { name: string; set: string };
   text: string;
+  /** Instead of `text`, when it depends on the run (who lies in the grave, what you did to somebody last time). */
+  tell?: (ctx: EventCtx) => string;
   choices: EventChoice[];
+  /** It turns into this game (eventgames.ts): a run prefers games it hasn't had yet. */
+  game?: GameSpec["g"];
+  /** One of the events you play or that stay with you (played-events.ts): at least half of a map's events are. */
+  lively?: boolean;
+  /** Not with a friend: it needs things the two don't share. */
+  solo?: boolean;
+  /** Only when this holds. */
+  when?: (w: EventWorld) => boolean;
+  /** A story goes on: it comes before all others. */
+  urgent?: boolean;
+}
+/** What is known when a plane's events are drawn. */
+export interface EventWorld { facts: Record<string, number>; act: number; buried: Buried | null; grave: Grave | null }
+/** A card left for the next run, and whose it was. */
+export interface Buried { card: string; char: string; seed: number }
+/** How the last run that failed ended. */
+export interface Grave { char: string; last: string; duels: number; card: string | null }
+
+/** Something an event left behind that goes along with the run (run.ts settleBonds): it ends after `left` won duels. */
+export interface Bond {
+  id: string;
+  icon: Icon;
+  name: string;
+  /** What it is, for its tooltip; the duels left are added. */
+  text: string;
+  left: number;
+  /** What the end brings, and the words for it. */
+  then: Prize[];
+  says: string;
+  /** Gold that is due at the end. Without it: `fail`. */
+  debt?: number;
+  /** A vow: the duel may cost this much life at most. Else: `fail`. */
+  vow?: number;
+  fail?: Prize[];
+  failSays?: string;
+  /** A relic that works until then. */
+  lent?: string;
+  /** Every enemy has this much more life until then. */
+  foe?: number;
 }
 
 export interface EventChoice {
@@ -214,6 +257,22 @@ export interface EventCtx {
   removeCurse(): string | null;
   /** An extra duel from the event (win: the reward; lose: the run ends). */
   fight(enemyId: string, reward: RewardConfig, lifeDelta?: number): void;
+  /** A game begins. */
+  play(spec: GameSpec): void;
+  /** Something goes along with the run from here on. */
+  bond(b: Bond): void;
+  bonds: Bond[];
+  /** Prizes as the games give them. */
+  give(prizes: Prize[]): void;
+  /** What the run remembers about what you did ("wren": 1). */
+  facts: Record<string, number>;
+  /** The card somebody left here, and the last one of yours who fell. */
+  buried: Buried | null;
+  grave: Grave | null;
+  /** Leave a card of the collection for the next run. */
+  bury(title: string): void;
+  /** Take what was left: it's gone from there. */
+  unbury(): string | null;
   /** Cards of the plane pool or band that pass a filter. */
   cardsWhere(filter: (name: string) => boolean): string[];
 }

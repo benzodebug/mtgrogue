@@ -15,7 +15,7 @@ const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + "%" : "-"
 if (process.env.RW_JOB) {
   (globalThis as any).localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
   const { playOne } = await import("./bot.ts"), R = await import("../src/run.ts"), { CHARACTERS } = await import("../src/characters.ts");
-  const { cardInfo, powerOf } = await import("../src/cards.ts"), { startingLifeOf } = await import("../src/relics.ts"), { laterRun, viaStart, wayFrom } = await import("./later-deck.ts");
+  const { cardInfo, powerOf } = await import("../src/cards.ts"), { startingLifeOf } = await import("../src/relics.ts"), { laterRun, viaStart, wayFrom } = await import("./later-deck.ts"), { sensibleMove } = await import("../src/eventgames.ts");
   const [from, to] = process.env.RW_JOB.split("-").map(Number), chars = CHARACTERS.filter((c) => !process.env.RW_CHAR || process.env.RW_CHAR.split(",").includes(c.id));
   for (let seed = from; seed <= to; seed++) {
     const ch = chars[seed % chars.length], later = Number(process.env.RW_PLANE ?? 1) - 1;
@@ -24,11 +24,12 @@ if (process.env.RW_JOB) {
     const best = (xs: string[]) => [...xs].sort((a, b) => Number(own(b)) - Number(own(a)) || powerOf(b) - powerOf(a))[0];
     const fights: any[] = [];
     let end = "";
-    for (let g = 0; !end && g < 300; g++) {
+    for (let g = 0; !end && g < 900; g++) {
       R.settle(r);
       const h = r.queue[0];
       if (h) {
         if (h.kind === "text") R.ackText(r);
+        else if (h.kind === "game") { const g = h.game, me = { life: r.life, gold: r.gold, rnd: R.rndOf(r) }; if (g.over != null) R.leaveGame(r); else R.playMove(r, sensibleMove(g, me)); }
         else if (h.kind === "reward") R.takeReward(r, h.offer.length ? [best(h.offer)] : []);
         else if (h.kind === "deck") R.ackDeck(r);
         else if (h.kind === "relic") R.ackRelic(r);

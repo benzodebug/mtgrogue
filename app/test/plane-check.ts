@@ -117,7 +117,11 @@ for (const p of PLANES) {
 
 // ---- 2. seeded runs ---------------------------------------------------------------------------------------------
 const runs = Number(process.argv[2] ?? 200);
-const tally = { roads: new Map<string, number>(), found: new Map<string, number>(), won: 0, lost: 0, events: new Map<string, number>(), choices: new Map<string, number>(), pend: new Map<string, number>(), elite: 0, bossOpt: new Map<string, number>() };
+// somebody has played before: a grave, and a card in the hollow tree
+localStorage.setItem("rw.chronicle", JSON.stringify({ v: 1, runs: [{ at: 1, char: "ajani", level: 0, co: false, end: "lost", last: "Fell to Gisa's Ghoulhorde on Innistrad.", planes: ["innistrad"], life: 0, stats: { fights: 3 }, relics: [], deck: [["Savannah Lions", 4], ["Plains", 26]] }] }));
+localStorage.setItem("rw.buried", JSON.stringify({ card: "Savannah Lions", char: "Ajani", seed: 1 }));
+const { movesOf, sensibleMove } = await import("../src/eventgames.ts");
+const tally = { games: new Map<string, number>(), roads: new Map<string, number>(), found: new Map<string, number>(), won: 0, lost: 0, events: new Map<string, number>(), choices: new Map<string, number>(), pend: new Map<string, number>(), elite: 0, bossOpt: new Map<string, number>() };
 const inc = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 let rr = 12345;
 const rand = () => ((rr = (rr * 1103515245 + 12345) >>> 0) / 4294967296);
@@ -294,6 +298,7 @@ function shopCheck(tag: string, r: any, h: any) {
   for (const c of h.cards) { shopStat.price += c.was ?? c.price; if (r.gold >= c.price) shopStat.afford++; }
 }
 
+let bondsEnded = 0, hurtAfterBoss = false;
 let lately: string[] = []; // the last 8 events over all runs: none of them may come again
 for (let i = 0; i < runs; i++) {
   const ch = playable[i % playable.length];
@@ -302,7 +307,7 @@ for (let i = 0; i < runs; i++) {
   let fightsDone = 0, guard = 0, sawBossReward = false;
   const tag = `run ${i} (${ch.id}, seed ${1000 + i})`;
   startCheck(tag, r, ch);
-  while (!r.result && guard++ < 400) {
+  while (!r.result && guard++ < 1500) {
     R.settle(r);
     invariants(r, `${tag} step ${r.step}`);
     const before = R.collectionOf(r);
@@ -310,6 +315,11 @@ for (let i = 0; i < runs; i++) {
     if (h) {
       inc(tally.pend, h.kind);
       if (h.kind === "text") R.ackText(r);
+      else if (h.kind === "game") {
+        inc(tally.games, h.game.g);
+        if (h.game.over != null) R.leaveGame(r);
+        else { const can = movesOf(h.game, r), m = rand() < 0.5 ? pick(can) : sensibleMove(h.game, { life: r.life, gold: r.gold, rnd: rand }); if (!R.playMove(r, m)) fail(`${tag}: ${h.game.g}: ${m} was refused`); }
+      }
       else if (h.kind === "reward" && (offerStats(r, h.offer), true)) {
         if (h.style === "boss") {
           sawBossReward = true;
@@ -380,7 +390,7 @@ for (let i = 0; i < runs; i++) {
         // the next plane: everything owned comes along, the plane's own path starts over
         const keep = JSON.stringify([r.collection, r.deck, r.relics, r.curses, r.gold, r.life, r.maxLife]), no = r.planeNo;
         if (h.destinations.some((id: string) => r.visited.includes(id))) fail(`${tag}: offered a plane already visited`);
-        if (r.life !== r.maxLife) fail(`${tag}: left the plane at ${r.life}/${r.maxLife} life`);
+        if (r.life !== r.maxLife && !hurtAfterBoss) fail(`${tag}: left the plane at ${r.life}/${r.maxLife} life`);
         if (h.destinations.length !== 2 || h.destinations.join() !== R.nextPlanes(r).join() || h.destinations.some((id: string) => PLANES.find((p) => p.id === id)!.act !== r.planeNo + 2)) fail(`${tag}: after act ${r.planeNo + 1} it offers ${h.destinations}`);
         R.choosePlane(r, pick(h.destinations));
         if (JSON.stringify([r.collection, r.deck, r.relics, r.curses, r.gold, r.life, r.maxLife]) !== keep) fail(`${tag}: something was lost between planes`);
@@ -401,8 +411,15 @@ for (let i = 0; i < runs; i++) {
       const f = r.fight, q0 = r.queue.length, relics0 = r.relics.length, id = RW.identityOf(R.deckOf(r)), p = R.planeOf(r);
       const enemy = enemyById(f.enemyId)!;
       const fromEvent = f.fromEvent;
+      const ends = new Set((r.bonds ?? []).filter((b: any) => b.left <= 1).map((b: any) => b.name));
       R.finishFight(r, won, won ? Math.max(1, Math.floor(r.life * (0.3 + rand() * 0.7))) : 0);
-      if (won) checkFightRewards(tag, r, f.reward, enemy.tier, r.queue.slice(q0), relics0, id, p, fromEvent);
+      if (won) { // what a bond's end brings comes after the fight's own rewards, behind its page
+        const all = r.queue.slice(q0), cut = all.findIndex((x: any) => x.kind === "text" && ends.has(x.title)), own = cut < 0 ? all : all.slice(0, cut), more = all.slice(own.length).filter((x: any) => x.kind === "relic").length;
+        if (ends.size && cut < 0) fail(`${tag}: ${[...ends]} didn't end`);
+        bondsEnded += ends.size;
+        if (enemy.tier === "boss") hurtAfterBoss = ends.size > 0 && r.life < r.maxLife; // (a broken vow or an unpaid loan costs life after the healing)
+        checkFightRewards(tag, r, f.reward, enemy.tier, own, relics0 + more, id, p, fromEvent);
+      }
       continue;
     }
     if (r.node.kind === "choice" && !r.node.done) { R.chooseRoute(r, rand() < 0.5); continue; }
@@ -425,13 +442,17 @@ for (let i = 0; i < runs; i++) {
       continue;
     }
     if (r.node.kind === "event" && !r.node.done) {
+      // half of them swapped for the one met least, so that every event is played, whatever the maps brought
+      const swap = rand() < 0.5 && R.eventOf(r)!.slots.length ? [...R.planeOf(r).events].filter((e) => e.slots.length && !e.when && !r.seen.includes(e.id)).sort((a, b) => (tally.events.get(a.id) ?? 0) - (tally.events.get(b.id) ?? 0))[0] : null;
+      const brought = R.eventOf(r)!; // (what the game itself chose: that's what mustn't repeat)
+      if (swap) r.node.eventId = swap.id;
       const ev = R.eventOf(r)!;
       inc(tally.events, ev.id);
       const open = R.eventChoices(r).filter((c) => !c.blocked);
       if (!open.length) { fail(`${tag}: event ${ev.id} has no open choice`); break; }
       const met0 = (x: any) => tally.choices.get(`${ev.id}.${x.id}`) ?? 0, c = rand() < 0.5 ? pick(open) : [...open].sort((a, b) => met0(a) - met0(b))[0]; // often the rarest, so that every choice is tried
       inc(tally.choices, `${ev.id}.${c.id}`);
-      if (ev.slots.length) { if (lately.includes(ev.id)) fail(`${tag}: event ${ev.id} again after ${lately.length - lately.indexOf(ev.id)} events`); lately = [...lately, ev.id].slice(-8); }
+      if (brought.slots.length) { if (lately.includes(brought.id)) fail(`${tag}: event ${brought.id} again after ${lately.length - lately.indexOf(brought.id)} events`); lately = [...lately, brought.id].slice(-8); }
       R.chooseEvent(r, c.id);
       const told = c.detail.match(/^Fight .*\((\S+) life\)/)?.[1];
       const met = (r as any).fight, has = met && R.enemyLife(enemyById(met.enemyId)!, met.lifeDelta);
@@ -442,7 +463,7 @@ for (let i = 0; i < runs; i++) {
     fail(`${tag}: stuck at step ${r.step} (${r.node.kind}, done ${r.node.done})`);
     break;
   }
-  if (guard >= 400) fail(`${tag}: never ended`);
+  if (guard >= 1500) fail(`${tag}: never ended`);
   // persistence: what's saved is the run, exactly
   if (JSON.stringify(JSON.parse(localStorage.getItem("rw.run2") ?? "null")) !== JSON.stringify(r)) fail(`${tag}: saved run differs from the run`);
   if (r.result === "won") { tally.won++; if (!sawBossReward) fail(`${tag}: won without a boss reward`); if (r.stats.bosses !== PLANES_PER_RUN || r.visited.length !== PLANES_PER_RUN) fail(`${tag}: ${r.stats.bosses} bosses beaten`); }
@@ -458,6 +479,7 @@ console.log("spots taken:", Object.fromEntries(tally.roads), "| unknown ones wer
   console.log(`maps: ${mapStat.n}, ${mapStat.shapes.size} different; ${(mapStat.spots / mapStat.n).toFixed(1)} spots, ${(mapStat.starts / mapStat.n).toFixed(1)} starts, ${avg(mapStat.choices)} choices a step (${Math.round((100 * mapStat.choices.filter((n) => n > 1).length) / mapStat.choices.length)}% with more than one); duels with the boss ${Math.min(...d)}-${Math.max(...d)}, ${avg(d)} on average; treasure on ${Math.round((100 * mapStat.treasure) / mapStat.n)}%; elites on a way ${mapStat.elites.map((n, k) => (n ? `${k}: ${Math.round((100 * n) / mapStat.elites.reduce((a, b) => a + (b ?? 0), 0))}%` : "")).filter(Boolean).join(", ")}`, Object.fromEntries(mapStat.kinds), Object.fromEntries(mapStat.bosses));
   for (const p of PLANES) if (p.bosses.length < 2 || p.bosses.some((b: any) => !mapStat.bosses.has(b.id))) fail(`${p.id}: a boss never met, or only one`);
   if (mapStat.shapes.size < mapStat.n * 0.99) fail("maps repeat"); }
+console.log(`bonds that ended: ${bondsEnded}`);
 console.log("events met:", Object.fromEntries(tally.events));
 console.log("choices taken:", Object.fromEntries(tally.choices));
 for (const p of PLANES) {

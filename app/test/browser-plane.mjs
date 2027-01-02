@@ -132,16 +132,21 @@ try {
   if (await evalJs("document.body.dataset.screen") !== "run") bad("Done didn't go back to the run screen");
   if (await runJs("r.queue.length")) bad("building the deck didn't finish the deck step");
 
-  let duels = 0, guard = 0, firstPlayed = false, scryDragged = false, galleries = 0;
+  let duels = 0, guard = 0, gameMoves = 0, firstPlayed = false, scryDragged = false, galleries = 0;
   const playAll = process.env.RW_PLAYALL === "1";
-  while (guard++ < 160 && Date.now() - t0 < maxSeconds * 1000) {
+  while (guard++ < 700 && Date.now() - t0 < maxSeconds * 1000) {
     const st = await runJs(`({ result: r.result, head: r.queue[0]?.kind ?? null, fight: r.fight && r.fight.enemyId, node: r.node.kind, done: r.node.done, step: r.step, life: r.life, gold: r.gold })`);
     if (st.result) break;
     if (st.head) {
       const title = await text(".run-body h2");
-      await shot(`pending-${st.head}`);
+      if (st.head !== "game" || !gameMoves) await shot(`pending-${st.head}`);
       console.log(`[${secs()}s] step ${st.step} · ${st.head}: ${title} | life ${st.life}, gold ${st.gold}`);
       if (st.head === "text") { console.log("   ", (await text(".run-body .ev-text"))?.slice(0, 160)); await click('[data-run="ack"]'); }
+      else if (st.head === "game") { // any move that's possible; the cups and the safe way are watched first
+        if (!(await click('[data-run="gameDone"]'))) await evalJs(`(() => { const can = [...document.querySelectorAll('.game [data-run="gameMove"]:not([disabled]):not([aria-disabled])')]; can[Math.floor(Math.random() * can.length)]?.click(); })()`);
+        if (++gameMoves > 400) { bad("the game never ends: " + title); break; }
+        await sleep(250);
+      }
       else if (st.head === "reward") {
         console.log("    offer:", await evalJs(`(document.querySelector(".panel-card.reward")?.className ?? "") + " :: " + [...document.querySelectorAll(".reward-card")].map(b => b.dataset.name + " [" + b.querySelector(".rw-meta").textContent + "]").join(" | ")`));
         if (await click('.reward-card[data-run="pick"]')) { await sleep(150); await click('[data-run="take"]'); } else await click('[data-run="skip"]');

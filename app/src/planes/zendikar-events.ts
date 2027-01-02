@@ -136,6 +136,7 @@ export const ZENDIKAR_EVENTS: GameEvent[] = [
       { id: "servant", label: "Offer a servant", detail: "Give up a creature card from your collection. Choose one of three strong creatures in your colours.", blocked: noCreature,
         run: (c) => { c.pickFromCollection({ purpose: "remove", count: 1, title: "Choose the creature card they keep", only: "creature", mandatory: true }); c.offerCards({ from: "both", count: 3, power: [7, 9], filter: mine(c, (n) => isCreature(n) && powerOf(n) >= 6), title: "The bloodchief's exchange" }); return "\"A fair trade,\" she says, and snaps her fingers. Somebody larger steps out from behind the tent."; } },
       { id: "run", label: "Jump the table", detail: "Even odds: nothing happens, or lose 3 life.", blocked: tooWeak(3), run: (c) => { if (evenOdds(c)) return "They're too well dressed to run."; c.loseLife(3); return "They're not too well dressed to run. You lose 3 life."; } },
+      { id: "wait", label: "Queue behind somebody richer", detail: "Heal 2.", run: (c) => { c.heal(2); return "It takes until dark, and then the table is folded up, and they wish you a pleasant evening. You've had a good sit."; } },
     ],
   },
   {

@@ -18,7 +18,9 @@ import { startingPacks, type PackWrap } from "./startpacks.ts";
 import { offerCards, poolOf, priceOf, relicPrice, upgradeOf, openPack, curatedOffer, bossOffer, pickRelic, relicFits, identityOf, fitsIdentity } from "./rewards.ts";
 import { ABUNDANCE, ABUNDANCE_LATE, type Relic } from "./relics.ts";
 import { PLANES, START_PLANE, PLANES_PER_RUN, offeredPlanes, planeById, enemyById, enemiesOf } from "./planes/index.ts";
-import type { Plane, Enemy, Tier, RewardConfig, StepKind, EventCtx, GameEvent } from "./planes/types.ts";
+import type { Plane, Enemy, Tier, RewardConfig, StepKind, EventCtx, GameEvent, Bond, Buried, Grave, EventWorld } from "./planes/types.ts";
+import { move, startGame, type Game, type Kit, type Prize } from "./eventgames.ts";
+import { chronicle } from "./chronicle.ts";
 import { levelRules } from "./challenge.ts";
 import { BALANCE } from "./balance.ts";
 import { makeMap, type PlaneMap } from "./planemap.ts";
@@ -57,7 +59,17 @@ export const RELIC_ODDS: Record<"common" | "elite" | "boss", Partial<Record<Reli
 type RelicTier = "C" | "U" | "R" | "L";
 const KEY = "rw.run2";
 /** Events met lately, over several runs (newest last): the next run prefers others. */
-const RECENT_KEY = "rw.recentEvents", RECENT = 8;
+const RECENT_KEY = "rw.recentEvents", RECENT = 14;
+/** The card the last run left for the next one. */
+const BURIED_KEY = "rw.buried";
+function buriedCard(): Buried | null { try { const b = JSON.parse(localStorage.getItem(BURIED_KEY) ?? "null"); return b && cardInfo(b.card) ? b : null; } catch { return null; } }
+/** The last character who fell alone, and the best card they had. */
+function lastGrave(): Grave | null {
+  const x = chronicle().runs.find((k) => k.end === "lost" && !k.co);
+  if (!x) return null;
+  const spells = x.deck.map(([n]) => n).filter((n) => cardInfo(n) && !isLandCard(n)).sort((a, b) => powerOf(b) - powerOf(a) || a.localeCompare(b));
+  return { char: CHARACTERS.find((c) => c.id === x.char)?.name ?? "somebody", last: x.last, duels: x.stats.fights, card: spells[0] ?? null };
+}
 function recentEvents(): string[] { try { const a = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]"); return Array.isArray(a) ? a : []; } catch { return []; } }
 
 /** Life a rest gives, and the gold in a treasure. */
@@ -98,6 +110,8 @@ export interface RunCo {
   base: number; baseMax: number; dl: number; dm: number;
   /** The life last written into the run: a difference is something this player just did. */
   shown: number; shownMax: number;
+  /** How much more life enemies have from what goes along with either of the two (Bond.foe), as of the last turn. */
+  foe?: number;
   /** What this player chose where both must agree: "fight", "normal", "elite", or a plane. */
   vote: string | null;
   /** The fight this player's event asks for. */
@@ -115,7 +129,9 @@ export type Pending =
   | { kind: "deck" }
   /** A relic gained (already in r.relics): the screen reveals it. */
   | { kind: "relic"; id: string; tier: "common" | "elite" | "boss" | "event"; from: string }
-  | { kind: "pickCollection"; purpose: "remove" | "sell" | "duplicate" | "upgrade"; count: number; title: string; goldEach: number; price?: number; only?: "creature"; mandatory?: boolean; /** Only copies the deck doesn't use. */ spare?: boolean }
+  /** A game an event turned into; what it gives is given as it goes along. */
+  | { kind: "game"; title: string; game: Game }
+  | { kind: "pickCollection"; purpose: "remove" | "sell" | "duplicate" | "upgrade" | "bury"; count: number; title: string; goldEach: number; price?: number; only?: "creature"; mandatory?: boolean; /** Only copies the deck doesn't use. */ spare?: boolean }
   | { kind: "shop"; title: string; cards: ShopCard[]; relics: { id: string; price: number; sold: boolean }[]; removal: number | null; /** The plane's own shop (step "shop"); an event's merchant has none of this. */ full?: ShopFull }
   | { kind: "planeSelect"; destinations: string[] };
 export interface ShopCard { name: string; price: number; sold: boolean; /** The price before the discount. */ was?: number }
@@ -128,7 +144,7 @@ export interface ShopFull {
   /** What just happened, in the keeper's panel. */
   note: string;
 }
-const PENDING_KINDS = new Set(["text", "reward", "pack", "startPack", "deck", "relic", "pickCollection", "shop", "planeSelect"]);
+const PENDING_KINDS = new Set(["text", "reward", "pack", "startPack", "deck", "relic", "pickCollection", "shop", "planeSelect", "game"]);
 
 export interface Run {
   v: 2;
@@ -143,6 +159,9 @@ export interface Run {
   deck: [string, number][];
   relics: string[];
   curses: string[];
+  /** What events left behind that isn't over yet, and what the run remembers (planes/types.ts). */
+  bonds?: Bond[];
+  facts?: Record<string, number>;
   planeId: string;
   /** Planes cleared before this one (0 on the first plane). */
   planeNo: number;
@@ -246,6 +265,8 @@ function removeCard(r: Run, name: string) {
   setCollection(r, c);
 }
 const tell = (r: Run, s: string) => { r.story.push(s); };
+/** Relics somebody lent: they work like the run's own, for a while. */
+export const lentRelics = (r: Run) => (r.bonds ?? []).flatMap((b) => (b.lent && !r.relics.includes(b.lent) ? [b.lent] : []));
 /** What the reward generators need to know about the run. */
 const rewardCtx = (r: Run) => ({ plane: planeOf(r), planeNo: r.planeNo, deck: deckOf(r), collection: collectionOf(r) });
 /** Gain a relic: into the run, with its run effects (more maximum life). */
@@ -253,7 +274,7 @@ export function gainRelic(r: Run, id: string, verb = "Gained") {
   const rl = relicById(id);
   if (!rl || r.relics.includes(id)) return null;
   r.relics.push(id);
-  if (rl.maxLife) { r.maxLife += rl.maxLife; r.life += rl.maxLife; }
+  if (rl.maxLife) { r.maxLife += rl.maxLife; r.life = Math.max(1, r.life + rl.maxLife); }
   tell(r, `${verb} the relic ${rl.name}.`);
   return rl;
 }
@@ -329,8 +350,10 @@ export function makeRun(ch: Character, seed: number, start: string, co?: RunCo, 
 export function easeOf(r: Run, e: Enemy) {
   const first = r.step === 0 && e.tier === "common", own = r.co ? undefined : BALANCE[e.id], x = levelRules(r.level), ease = planeOf(r).ease[first ? "first" : e.tier];
   const { life = ease.lifeDelta, cut = ease.cutCards } = (first && own?.first) || own || {};
-  return { lifeDelta: life + x.enemyLife + (e.tier === "common" ? 0 : x.rivalLife), cutCards: e.tier === "common" ? Math.round(cut * x.commonCuts) : cut };
+  return { lifeDelta: life + x.enemyLife + (e.tier === "common" ? 0 : x.rivalLife) + (r.co ? r.co.foe ?? 0 : foesMore(r)) / ENEMY_LIFE, cutCards: e.tier === "common" ? Math.round(cut * x.commonCuts) : cut };
 }
+/** How much more life enemies have from what goes along with this run. */
+export const foesMore = (r: Run) => (r.bonds ?? []).reduce((n, b) => n + (b.foe ?? 0), 0);
 /** Every enemy has this many times the life written in its plane's file (user, 2026-12-29). */
 const ENEMY_LIFE = 2;
 export const enemyLife = (e: Enemy, lifeDelta: number) => ENEMY_LIFE * Math.max(5, e.life + lifeDelta);
@@ -358,10 +381,9 @@ export function drawNode(r: Run): RunNode {
   else if (kind === "boss") node.enemyId = pickOne(p.bosses, rnd)!.id;
   else if (kind === "event") {
     const slot = eventSlot(r);
-    const pool = p.events.filter((ev) => ev.slots.includes(slot) && !r.seen.includes(ev.id));
-    const lately = r.daily ? [] : recentEvents(), fresh = pool.filter((ev) => !lately.includes(ev.id));
-    const from = fresh.length ? fresh : pool.length ? pool : p.events.filter((x) => x.slots.includes(slot)), ev = pickOne(from, rnd)!;
-    remember(ev.id); node.eventId = ev.id;
+    const pool = openEvents(r).filter((ev) => ev.slots.includes(slot) && !r.seen.includes(ev.id));
+    const mix = eventMix(r, rnd, slot), id = mix[Math.floor(rnd() * Math.min(3, mix.length))] ?? pickOne(pool.length ? pool : openEvents(r).filter((x) => x.slots.includes(slot)), rnd)!.id;
+    remember(id); node.eventId = id;
   } else if (kind === "choice") {
     const normal = pickOne(freshEnemies(r, p.commonEnemies), rnd)!;
     const elite = pickOne(freshEnemies(r, p.eliteEnemies), rnd)!;
@@ -373,10 +395,24 @@ export function drawNode(r: Run): RunNode {
 }
 
 function remember(eventId: string) { localStorage.setItem(RECENT_KEY, JSON.stringify([...recentEvents().filter((id) => id !== eventId), eventId].slice(-RECENT))); }
+/** The plane's events that can come in this run at all. (The daily run is the same for everybody, so nothing from the player's other runs.) */
+function openEvents(r: Run): GameEvent[] {
+  const w: EventWorld = { facts: r.facts ?? {}, act: r.planeNo + 1, buried: r.daily ? null : buriedCard(), grave: r.daily ? null : lastGrave() };
+  if (w.buried?.seed === r.seed) w.buried = null;
+  return planeOf(r).events.filter((e) => !(e.solo && r.co) && (!e.when || (!r.co && e.when(w))));
+}
+/** Events for this half of the plane, in the order they're to be used: a story that goes on, then two lively ones for each of the others, games
+ *  this run hasn't had before those it has. */
+function eventMix(r: Run, rnd: () => number, slot: 1 | 2): string[] {
+  const lately = r.daily ? [] : recentEvents(), all = openEvents(r).filter((e) => e.slots.includes(slot) && !r.seen.includes(e.id) && !lately.includes(e.id)).map((e) => ({ e, k: rnd() + (e.game && r.seen.includes("game:" + e.game) ? 1 : 0) })).sort((a, b) => a.k - b.k).map((x) => x.e);
+  const urgent = all.filter((e) => e.urgent), lively = all.filter((e) => e.lively && !e.urgent), plain = all.filter((e) => !e.lively && !e.urgent), out = [...urgent];
+  while (lively.length || plain.length) out.push(...lively.splice(0, 2), ...plain.splice(0, 1));
+  return out.map((e) => e.id);
+}
 /** The map of the plane just reached (solo). */
 function drawMap(r: Run): PlaneMap {
-  const p = planeOf(r), rnd = rndOf(r), lately = r.daily ? [] : recentEvents();
-  const mix = (slot: 1 | 2) => p.events.filter((e) => e.slots.includes(slot) && !r.seen.includes(e.id) && !lately.includes(e.id)).map((e) => ({ id: e.id, k: rnd() })).sort((a, b) => a.k - b.k).map((e) => e.id);
+  const p = planeOf(r), rnd = rndOf(r);
+  const mix = (slot: 1 | 2) => eventMix(r, rnd, slot);
   return makeMap(rnd, { commons: p.commonEnemies.map((e) => e.id), elites: p.eliteEnemies.map((e) => e.id), boss: pickOne(p.bosses, rnd)!.id, events: [mix(1), mix(2)] });
 }
 /** The spots that can be chosen now (places in the map's row `r.step`); none while something else is waiting. */
@@ -393,7 +429,7 @@ export function chooseSpot(r: Run, i: number) {
   m.at[r.step] = i;
   if (s.kind === "mystery") {
     const roll = rnd(), there = new Set(m.rows.flat().map((x) => x.eventId)), lately = r.daily ? [] : recentEvents();
-    const ev = pickOne(p.events.filter((e) => e.slots.length && !there.has(e.id) && !r.seen.includes(e.id) && !lately.includes(e.id)), rnd);
+    const ev = pickOne(openEvents(r).filter((e) => e.slots.length && !there.has(e.id) && !r.seen.includes(e.id) && !lately.includes(e.id)), rnd);
     s.found = roll < 0.55 && ev ? "event" : roll < 0.75 ? "fight" : roll < 0.9 ? "treasure" : "shop";
     if (s.found === "event") s.eventId = ev!.id;
     if (s.found === "fight") s.enemyId = pickOne(freshEnemies(r, p.commonEnemies), rnd)!.id;
@@ -439,7 +475,7 @@ export function enterStep(r: Run, node = drawNode(r)) {
     r.fight = fightPlan(r, e);
     if (node.second) { r.seen.push(node.second); r.fight.second = secondOf(r, node.second); }
   } else if (kind === "event") {
-    if (node.eventId) r.seen.push(node.eventId);
+    if (node.eventId) { r.seen.push(node.eventId); const g = p.events.find((e) => e.id === node.eventId)?.game; if (g) r.seen.push("game:" + g); }
   } else if (kind === "shop") {
     r.queue.push(planeShop(r, rnd));
     r.trail[r.step] = p.shop.title;
@@ -540,7 +576,7 @@ export function chooseRoute(r: Run, elite: boolean) {
 /** Everything a duel needs: both loadouts, both decks. */
 export function duelSetup(r: Run, ch: Character) {
   const f = r.fight!, e = enemyById(f.enemyId)!, p = planeOf(r);
-  const mine = [...r.relics, ...r.curses].map(relicById).filter((x): x is NonNullable<typeof x> => !!x);
+  const mine = [...r.relics, ...lentRelics(r), ...r.curses].map(relicById).filter((x): x is NonNullable<typeof x> => !!x);
   const me: Loadout = { baseLife: r.life, relics: [...mine, ...(p.modifier.everySeat ? [p.modifier] : [])], openingCards: PLAYER.openingCards };
   const ai: Loadout = { baseLife: enemyLife(e, f.lifeDelta), relics: [p.modifier, ...enemyRelics(e)], press: neverBlocks(e.deck), ...HEAD_START };
   return { me, ai, myDeck: toDecklist(`${ch.name}'s deck`, deckOf(r)), theirDeck: easedDeck(e, f.cutCards), enemy: e };
@@ -603,7 +639,7 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number, marks: Relic
   const f = r.fight;
   if (!f) return;
   const e = enemyById(f.enemyId)!, p = planeOf(r), rnd = rndOf(r);
-  const names = [e.name, ...(f.second ? [enemyById(f.second.enemyId)!.name] : [])].join(" and ");
+  const names = [e.name, ...(f.second ? [enemyById(f.second.enemyId)!.name] : [])].join(" and "), before = r.life;
   r.fight = null;
   if (!won) {
     r.result = "lost";
@@ -650,8 +686,71 @@ export function finishFight(r: Run, won: boolean, lifeLeft: number, marks: Relic
     if (relic) r.queue.push({ kind: "relic", id: relic, tier: tier === "elite" ? "elite" : "common", from: e.id });
   }
   if (!f.fromEvent) { r.node.done = true; r.trail[r.step] = e.name; }
+  settleBonds(r, before - Math.max(1, lifeLeft));
   save();
 }
+
+// ---- what events leave behind --------------------------------------------------------------------------------------
+/** A duel was won: everything that goes along is one duel nearer to its end. `cost`: the life the duel took. */
+function settleBonds(r: Run, cost: number) {
+  const due = (r.bonds ?? []).filter((b) => --b.left <= 0);
+  if (!due.length) return;
+  r.bonds = r.bonds!.filter((b) => b.left > 0);
+  for (const b of due) {
+    const ok = b.debt != null ? r.gold >= b.debt : b.vow != null ? cost <= b.vow : true;
+    if (ok && b.debt) r.gold -= b.debt;
+    tell(r, `${b.name}: ${ok ? b.debt ? `paid ${b.debt} gold` : b.vow != null ? "kept" : "over" : b.debt != null ? "not paid" : "broken"}.`);
+    r.queue.push({ kind: "text", title: b.name, text: (ok ? b.says : b.failSays ?? b.says) });
+    award(r, ok ? b.then : b.fail ?? []);
+  }
+}
+/** Hands out prizes: what has a screen of its own waits behind what's in the queue already. */
+function award(r: Run, prizes: Prize[]) {
+  for (const p of prizes) {
+    if (p.k === "relic") {
+      const x = (p.id && !r.relics.includes(p.id) ? relicById(p.id) : null) ?? pickRelic(usualRelics(r).filter((y) => relicFits(y, deckOf(r))), r.relics, rndOf(r));
+      if (x && gainRelic(r, x.id)) r.queue.push({ kind: "relic", id: x.id, tier: "event", from: "" }); else r.gold += 40;
+      continue;
+    }
+    const ctx = eventCtx(r) as EventCtx & { later: Pending[] };
+    if (p.k === "gold") ctx.gainGold(p.n);
+    if (p.k === "heal") ctx.heal(p.n);
+    if (p.k === "hurt") ctx.loseLife(p.n);
+    if (p.k === "sturdy") ctx.gainMaxLife(p.n);
+    if (p.k === "pack") ctx.openBooster(p.tier, "What you won");
+    if (p.k === "card") { ctx.addCards([p.name]); tell(r, `Gained ${p.name}.`); }
+    if (p.k === "curse" && !r.curses.includes(p.id)) ctx.addCurse(p.id);
+    if (p.k === "better" || p.k === "copy") ctx.pickFromCollection({ purpose: p.k === "better" ? "upgrade" : "duplicate", count: 1, title: p.title });
+    if (p.k === "cards") {
+      const on = (n: string) => { const c = cardInfo(n)!; return c.colors.length > 0 && c.colors.every((x) => ctx.deckColors[x] >= 5) && (!p.rare || ["R", "M"].includes(c.rarity)) && (!p.creature || majorType(c.type) === "Creature"); };
+      ctx.offerCards({ from: "both", count: 3, power: p.power, filter: on, title: p.title });
+    }
+    r.queue.push(...ctx.later);
+  }
+}
+
+// ---- the games of events -------------------------------------------------------------------------------------------
+function gameKit(r: Run, rnd: () => number): Kit {
+  const p = planeOf(r), deck = deckOf(r), cols: Record<string, number> = {}, pool = poolOf(p, "plane").filter((n) => p.cardSets.includes(cardInfo(n)!.set));
+  for (const [n, k] of deck) for (const c of cardInfo(n)?.colors ?? []) cols[c] = (cols[c] ?? 0) + k;
+  const mine = pool.filter((n) => { const c = cardInfo(n)!.colors; return c.length > 0 && c.every((x) => cols[x] >= 5) && (collectionOf(r).get(n) ?? 0) < MAX_COPIES; });
+  return {
+    rnd, locals: pool, deck: [...deck].flatMap(([n, k]) => Array<string>(k).fill(n)),
+    cards: ([lo, hi]) => { const fit = mine.filter((n) => powerOf(n) >= lo && powerOf(n) <= hi); return fit.length >= 4 ? fit : mine.length >= 4 ? [...mine].sort((a, b) => powerOf(b) - powerOf(a)).slice(0, 12) : pool; },
+    relic: () => { const x = pickRelic(usualRelics(r).filter((y) => relicFits(y, deck)), r.relics, rnd); return x && { id: x.id, name: x.name }; },
+  };
+}
+/** One move in the game that's waiting. False: not possible. */
+export function playMove(r: Run, m: string): boolean {
+  const h = head(r);
+  if (h?.kind !== "game") return false;
+  const got = move(h.game, m, { life: r.life, gold: r.gold, rnd: rndOf(r) });
+  if (!got) return false;
+  award(r, got);
+  save();
+  return true;
+}
+export function leaveGame(r: Run) { const h = head(r); if (h?.kind === "game" && h.game.over != null) { tell(r, `${h.title}: ${h.game.over}`); done(r); } }
 
 // ---- resolving what's waiting ----------------------------------------------------------------------------------------
 const head = (r: Run) => r.queue[0];
@@ -711,6 +810,7 @@ export function resolvePick(r: Run, names: string[]): string | null {
   r.queue.shift();
   const lines: string[] = [];
   for (const n of chosen) {
+    if (h.purpose === "bury") { removeCard(r, n); localStorage.setItem(BURIED_KEY, JSON.stringify({ card: n, char: CHARACTERS.find((c) => c.id === r.charId)?.name ?? "somebody", seed: r.seed ?? 0 } satisfies Buried)); lines.push(`You leave ${n} behind. Whoever comes after you may find it.`); }
     if (h.purpose === "remove") { removeCard(r, n); lines.push(`${n} left your collection.`); }
     if (h.purpose === "sell") { removeCard(r, n); r.gold += h.goldEach; lines.push(`Sold ${n} for ${h.goldEach} gold.`); }
     if (h.purpose === "duplicate") { addCards(r, [n, n]); lines.push(`You now own two more copies of ${n}.`); }
@@ -845,6 +945,12 @@ export function eventCtx(r: Run): EventCtx {
       if (e && r.co) r.co.wants = fightPlan(r, e, { reward, lifeDelta: eventFoe(r, e, lifeDelta), fromEvent: true, elite: false });
       else if (e) { r.fight = fightPlan(r, e, { reward, lifeDelta: eventFoe(r, e, lifeDelta), fromEvent: true, elite: false }); r.seen.push(e.id); }
     },
+    play: (spec) => { const g = startGame(spec, gameKit(r, rnd)); if (g) later.push({ kind: "game", title: eventOf(r)?.title ?? "", game: g }); },
+    bond: (b) => { r.bonds = [...(r.bonds ?? []), { ...b }]; },
+    bonds: r.bonds ?? [], facts: (r.facts ??= {}), buried: r.daily || r.co ? null : buriedCard(), grave: r.daily || r.co ? null : lastGrave(),
+    give: (prizes) => { const q = r.queue; r.queue = []; award(r, prizes); later.push(...r.queue); r.queue = q; },
+    bury: (title) => later.push({ kind: "pickCollection", purpose: "bury", count: 1, title, goldEach: 0 }),
+    unbury: () => { const b = buriedCard(); if (!b) return null; localStorage.removeItem(BURIED_KEY); addCards(r, [b.card]); return b.card; },
     cardsWhere: (filter) => poolOf(p, "plane").filter(filter),
   };
   return ctx;
@@ -852,6 +958,7 @@ export function eventCtx(r: Run): EventCtx {
 
 /** The life change of an enemy an event brings. Solo enemies have their own numbers (balance.ts), so an event takes only a little more off. */
 const eventFoe = (r: Run, e: Enemy, lifeDelta: number) => easeOf(r, e).lifeDelta + (r.co ? lifeDelta : Math.max(-2, lifeDelta));
+export const eventText = (r: Run) => { const ev = eventOf(r); return ev ? ev.tell?.(eventCtx(r)) ?? ev.text : ""; };
 /** Choices the player sees for the current event, with why each one is blocked (if it is). */
 export function eventChoices(r: Run) {
   const ev = eventOf(r);
@@ -869,7 +976,7 @@ export function chooseEvent(r: Run, choiceId: string) {
   const text = c.run(ctx);
   tell(r, `${ev.title}: ${c.label.toLowerCase()}.`);
   if (ev.slots.length) r.trail[r.step] = ev.title; // (a later stage keeps the event's first title on the path)
-  r.queue.push({ kind: "text", title: ev.title, text }, ...ctx.later);
+  r.queue.push(...(text ? [{ kind: "text", title: ev.title, text } as Pending] : []), ...ctx.later); // (a game begins without another page to read)
   if (ctx.stage) r.node.eventId = ctx.stage; // the event goes on once what's waiting is done
   else r.node.done = true;
   settle(r);

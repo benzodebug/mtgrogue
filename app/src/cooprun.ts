@@ -6,15 +6,15 @@ import { characterById } from "./characters.ts";
 import { enemyById } from "./planes/index.ts";
 import { relicById } from "./relics.ts";
 import {
-  arrive, deckSizeOk, drawNode, drawSecond, enterStep, finishFight, fightPlan, makeRun, minDeckOf, planeOf, rndOf, secondOf,
+  arrive, lentRelics, deckSizeOk, drawNode, drawSecond, enterStep, finishFight, fightPlan, foesMore, makeRun, minDeckOf, planeOf, rndOf, secondOf,
   type FightPlan, type RelicMarks, type Run, type RunCo, type RunNode,
 } from "./run.ts";
 
 /** The two players' shared life (as in Two-Headed Giant). */
 export const TEAM_LIFE = 30;
 
-/** life and max: the team's when this turn begins. */
-export type Turn = { seq: number; life: number; max: number } & (
+/** life and max: the team's when this turn begins. foe: what both of them brought upon themselves (RunCo.foe). */
+export type Turn = { seq: number; life: number; max: number; foe?: number } & (
   | { k: "begin"; id: string; plane: string; node: RunNode; chars: [string, string] }
   | { k: "step"; step: number; node: RunNode }
   | { k: "fight"; fight: FightPlan }
@@ -52,6 +52,7 @@ export function doingText(r: Run): string {
     case "pickCollection": return "Going through the collection";
     case "planeSelect": return vote ? "Has chosen a plane" : "Choosing the next plane";
     case "text": return "Reading";
+    case "game": return `Playing: ${h.title}`;
   }
   if (r.fight) return vote === "fight" ? "Ready to fight" : "Getting ready for the fight";
   if (r.node.kind === "choice" && !r.node.done) return vote ? `Wants the ${vote === "elite" ? "elite" : "safer"} path` : "Choosing the path";
@@ -188,7 +189,7 @@ export class CoopRun {
   private carryOut(r: Run, t: Turn) {
     const co = r.co!;
     this.busy = true;
-    co.seq = t.seq; co.dl = co.dm = 0; co.vote = co.wants = null;
+    co.seq = t.seq; co.dl = co.dm = 0; co.vote = co.wants = null; co.foe = t.foe ?? 0;
     r.life = co.shown = co.base = t.life;
     r.maxLife = co.shownMax = co.baseMax = t.max; // (a relic gained below adds to it, as this player's own change)
     if (t.k === "step") { r.step = t.step; enterStep(r, copy(t.node)); }
@@ -228,7 +229,7 @@ export class CoopRun {
     if (this.seat !== 0 || !r || r.result || !f || f.co!.seq !== r.co!.seq) return;
     const mine = stageOf(r), theirs = stageOf(f);
     if (!mine || !theirs) return;
-    const next = { seq: r.co!.seq + 1, life: r.life, max: r.maxLife }, both = mine === theirs;
+    const next = { seq: r.co!.seq + 1, life: r.life, max: r.maxLife, foe: foesMore(r) + foesMore(f) }, both = mine === theirs;
     if (mine === "fight" || theirs === "fight") { if (both && deckSizeOk(r) && deckSizeOk(f)) this.io.duel(); return; }
     if (mine.startsWith("route:")) {
       if (!both) return;
@@ -258,5 +259,5 @@ export class CoopRun {
 
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 /** Relics and curses of a run, as they come to the table. */
-export const relicsOf = (r: Run) => [...r.relics, ...r.curses].map(relicById).filter((x) => x !== null);
+export const relicsOf = (r: Run) => [...r.relics, ...lentRelics(r), ...r.curses].map(relicById).filter((x) => x !== null);
 export const readyToFight = (r: Run) => deckSizeOk(r) || `Your deck needs at least ${minDeckOf(r)} cards in this act.`;

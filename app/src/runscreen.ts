@@ -15,7 +15,8 @@ import { enemyLife, easeOf, PLAYER,
   pickable, buy, leaveShop, choosePlane, ackText, ackPack, ackDeck, ackRelic, openingPacks, deckSizeOk, minDeckOf, filledDeck, setDeck, type Run, type Pending, type ShopFull, enemyRelics,
   RELIC_ODDS,
 } from "./run.ts";
-import { mapChoices, chooseSpot, stepsOf, REST } from "./run.ts";
+import { mapChoices, chooseSpot, stepsOf, eventText, playMove, leaveGame, lentRelics, REST } from "./run.ts";
+import { gameHtml, gameSound, watchGame } from "./gameview.ts";
 import type { Spot, SpotKind } from "./planemap.ts";
 import { LEVELS, levelRules } from "./challenge.ts";
 import { FEATS, sleeveArt } from "./chronicle.ts";
@@ -46,7 +47,7 @@ const SPOT_LABEL: Record<SpotKind, string> = { fight: "Fight", elite: "Elite", e
 /** What kind of event waits at the end of a road: enough to choose by, not what happens there. */
 const EVENT_HINT: Record<EventCategory, string> = {
   exploration: "Unknown ground", character: "Someone to meet", treasure: "Something worth finding", card: "New cards", upgrade: "A better card", removal: "Lose what you don't need",
-  healing: "A chance to heal", shop: "Somebody trades here", risk: "A gamble", sacrifice: "It asks for something", special: "Something strange",
+  healing: "A chance to heal", shop: "Somebody trades here", risk: "A gamble", sacrifice: "It asks for something", special: "Something strange", game: "A game to play", bond: "Something that may stay with you",
 };
 
 /** The planes to choose from: each fills its share of the screen. `act` is the attribute that says what a click does. */
@@ -60,7 +61,12 @@ export function worldsHtml(planes: Plane[], act: string, votes: (id: string) => 
   }).join("")}</div>`;
 }
 
+/** What the line over an event's name says. */
+const EVENT_TAG = (c: EventCategory) => (c === "game" ? "A game" : c === "bond" ? "An encounter that lasts" : c);
+
 export class RunScreen {
+  /** Stops what is being shown in a game. */
+  private unwatch: (() => void) | null = null;
   /** Picks on the current panel (reward cards, collection cards), and "take the relic" on a reward. */
   private picked = new Set<string>();
   private panelKey = "";
@@ -141,12 +147,16 @@ export class RunScreen {
     this.el.classList.toggle("travelling", !mapped && !r.result && r.queue[0]?.kind === "planeSelect");
     this.el.classList.toggle("enter", fresh);
     if (document.body.dataset.screen === "run") this.scenery(r, p, mapped);
+    const gaming = !mapped && !r.result && r.queue[0]?.kind === "game" ? r.queue[0] : null;
+    this.el.classList.toggle("gaming", !!gaming);
+    this.unwatch?.(); this.unwatch = null;
     const old = this.el.querySelector(".scroll")?.scrollTop ?? 0;
     this.el.innerHTML = `
       ${this.headHtml(r, p)}${r.co ? this.friendHtml(r) : ""}
       ${this.pathHtml(r, p)}
       <div class="run-body">${mapped ? this.mapHtml(r) : this.panelHtml(r, p)}</div>`;
     if (!fresh) { const s = this.el.querySelector(".scroll"); if (s) s.scrollTop = old; }
+    if (gaming) this.unwatch = watchGame(this.el, gaming.game, () => { if (playMove(r, "seen")) this.render(); });
   }
 
   // ---- header ---------------------------------------------------------------------------------------------------
@@ -167,6 +177,8 @@ export class RunScreen {
     const deck = total(deckOf(r)), coll = total(collectionOf(r)), short = deck < minDeckOf(r);
     const relics = r.relics.map(relicById).filter((x): x is Relic => !!x).map((x) => this.relicChip(x, "relic")).join("");
     const curses = r.curses.map(relicById).filter((x): x is Relic => !!x).map((x) => this.relicChip(x, "curse")).join("");
+    const lent = lentRelics(r).map(relicById).filter((x): x is Relic => !!x);
+    const bonds = (r.bonds ?? []).map((b) => { const x = lent.find((y) => y.id === b.lent); return `<span class="rchip k-bond ${b.foe || b.debt ? "dark" : ""}" title="${esc(b.name)}: ${esc(b.text)}${x ? ` ${esc(x.name)}: ${esc(x.text)}` : ""}${b.debt ? ` You owe ${b.debt} gold.` : ""}${b.foe ? ` Enemies have ${b.foe} more life.` : ""} ${b.left === 1 ? "One more won duel." : `${b.left} more won duels.`}"><i>${icon(b.icon)}</i><b>${esc(b.name)}</b><em>${b.left}</em></span>`; }).join("");
     const opening = openingPacks(r); // don't give away what's still in the packs
     return `<header class="run-head">
       <div class="run-who">${portrait ? `<img src="${esc(portrait)}" alt="">` : ""}<div><h2>${esc(ch.name)}</h2>${this.lifeHtml(r)}</div></div>
@@ -175,7 +187,7 @@ export class RunScreen {
         <span class="run-deck ${short && !opening ? "short" : ""}" title="${opening ? "You're opening your packs" : `Your deck: ${deck} cards${short ? `, but it needs ${minDeckOf(r)}` : ""}. You own ${coll}.`}">${icon("deck")} ${opening ? "–" : `${deck}${short ? `<small>/${minDeckOf(r)}</small>` : ""}`}</span>
         ${r.level ? `<span class="run-level" title="Challenge level ${r.level}: ${esc(LEVELS.slice(1, r.level + 1).map((x) => x.text).join(" "))}">${icon("level")} ${r.level}</span>` : ""}
       </div>
-      <div class="run-relics ${r.relics.length + r.curses.length > 16 ? "many" : ""}">${relics}${curses}</div>
+      <div class="run-relics ${r.relics.length + r.curses.length > 16 ? "many" : ""}">${relics}${curses}${bonds}</div>
       <div class="plane-banner"><div><span class="tag">Act ${r.planeNo + 1}</span><h1>${esc(p.name)}</h1></div>${this.relicChip(p.modifier, "plane")}</div>
       <div class="run-buttons">
         ${r.map && !r.result && !opening && !mapChoices(r).length ? `<button class="orb ${this.mapOpen ? "on" : ""}" data-run="map" title="${this.mapOpen ? "Fold up the map" : "The plane's map"}">${icon("map")}</button>` : ""}<button class="orb" data-run="deck" title="Collection and deck" ${opening || r.result ? "disabled" : ""}>${icon("deck")}</button>
@@ -359,7 +371,7 @@ export class RunScreen {
         <b>${esc(c.label)}</b><span>${esc(c.detail)}</span>${preview(c.detail)}${c.blocked ? `<em>${esc(c.blocked)}</em>` : ""}</button>`).join("");
     return `<div class="event">
       <div class="ev-art">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
-      <div class="ev-info"><span class="tag">Event · ${esc(ev.category)}</span><h2>${esc(ev.title)}</h2><p class="ev-text">${esc(ev.text)}</p>${r.co ? `<p class="hint">Each of you decides for yourself. The life is shared, and a fight is for both.</p>` : ""}<div class="choices">${choices}</div></div>
+      <div class="ev-info"><span class="tag">Event · ${esc(EVENT_TAG(ev.category))}</span><h2>${esc(ev.title)}</h2><p class="ev-text">${esc(eventText(r))}</p>${r.co ? `<p class="hint">Each of you decides for yourself. The life is shared, and a fight is for both.</p>` : ""}<div class="choices">${choices}</div></div>
     </div>`;
   }
 
@@ -382,9 +394,9 @@ export class RunScreen {
   private pendingHtml(r: Run, p: Plane, h: Pending): string {
     switch (h.kind) {
       case "text": {
-        const ev = r.node.kind === "event" ? eventOf(r) : null, art = ev ? artCrop(ev.art.name, ev.art.set) : null;
+        const ev = r.node.kind === "event" && !r.queue.slice(1).some((x) => x.kind === "game") ? eventOf(r) : null, art = ev ? artCrop(ev.art.name, ev.art.set) : null;
         if (ev) return `<div class="event"><div class="ev-art">${art ? `<img src="${esc(art)}" alt="">` : ""}</div>
-          <div class="ev-info"><span class="tag">Event · ${esc(ev.category)}</span><h2>${esc(h.title)}</h2><p class="ev-text">${esc(h.text)}</p><div class="sel-buttons one"><button class="btn primary big" data-run="ack">Continue</button></div></div></div>`;
+          <div class="ev-info"><span class="tag">Event · ${esc(EVENT_TAG(ev.category))}</span><h2>${esc(h.title)}</h2><p class="ev-text">${esc(h.text)}</p><div class="sel-buttons one"><button class="btn primary big" data-run="ack">Continue</button></div></div></div>`;
         return `<div class="panel-card frame"><h2>${esc(h.title)}</h2><p class="ev-text">${esc(h.text)}</p><div class="sel-buttons one"><button class="btn primary big" data-run="ack">Continue</button></div></div>`;
       }
       case "reward": {
@@ -402,6 +414,7 @@ export class RunScreen {
           <div class="sel-buttons"><button class="btn big" data-run="skip">Skip</button><button class="btn primary big" data-run="take" ${this.picked.size === Math.min(h.pick, h.offer.length) ? "" : "disabled"}>Take ${this.picked.size > 1 ? "these" : "this card"}</button>${swap ? `<button class="btn primary big" data-run="takeToDeck">Take and ${swap.out ? `swap for ${esc(swap.out)}` : "put in deck"}</button>` : ""}</div>
         </div>`;
       }
+      case "game": return gameHtml(h.title, h.game, { life: r.life, gold: r.gold });
       case "pack": case "startPack": return this.packHtml(r, p, h);
       case "deck": {
         const deck = deckOf(r), spells = [...deck].filter(([n]) => !isBasic(n)), count = spells.reduce((a, [, n]) => a + n, 0);
@@ -440,11 +453,11 @@ export class RunScreen {
       case "pickCollection": {
         const names = pickable(r, h).sort((a, b) => powerOf(a) - powerOf(b) || a.localeCompare(b));
         const col = collectionOf(r), deck = deckOf(r);
-        const verb = { remove: "Remove", sell: `Sell (${h.goldEach} gold each)`, duplicate: "Copy", upgrade: "Trade up" }[h.purpose];
+        const verb = { remove: "Remove", sell: `Sell (${h.goldEach} gold each)`, duplicate: "Copy", upgrade: "Trade up", bury: "Leave it here" }[h.purpose];
         const grid = names.map((n) => `<button class="pick-card ${this.picked.has(n) ? "on" : ""}" data-run="pick" data-name="${esc(n)}">${this.cardFace(n)}<small>${col.get(n)}× owned${deck.get(n) ? ` · ${deck.get(n)} in deck` : ""} · <span title="${POWER_HINT}">strength ${powerOf(n)}/10</span></small></button>`).join("");
         return `<div class="panel-card pick frame">
           <h2>${esc(h.title)}</h2>
-          <p>${h.purpose === "upgrade" ? "The card leaves your collection and a stronger card of its colour takes its place." : h.purpose === "duplicate" ? "You gain two more copies of it." : `Choose up to ${h.count}. ${h.spare ? "Only spare copies are shown, so your deck stays as it is." : ""}${h.price ? `This costs ${h.price} gold.` : ""}`}</p>
+          <p>${h.purpose === "upgrade" ? "The card leaves your collection and a stronger card of its colour takes its place." : h.purpose === "duplicate" ? "You gain two more copies of it." : h.purpose === "bury" ? "The card leaves your collection. Your next run can find it in a hollow tree." : `Choose up to ${h.count}. ${h.spare ? "Only spare copies are shown, so your deck stays as it is." : ""}${h.price ? `This costs ${h.price} gold.` : ""}`}</p>
           <div class="pick-grid scroll">${grid || `<p class="hint">No card fits.</p>`}</div>
           <div class="sel-buttons">${h.mandatory && names.length ? "" : `<button class="btn big" data-run="pickSkip">Never mind</button>`}<button class="btn primary big" data-run="pickDone" ${this.picked.size ? "" : "disabled"}>${verb} ${this.picked.size || ""}</button></div>
         </div>`;
@@ -597,6 +610,8 @@ export class RunScreen {
       case "map": this.mapOpen = !this.mapOpen; break;
       case "choose": chooseEvent(r, t.dataset.id!); break;
       case "ack": ackText(r); break;
+      case "gameMove": { const g = h?.kind === "game" ? h.game : null, life = r.life; if (!g || !playMove(r, t.dataset.move!)) return; gameSound(life, g, r.life, t.dataset.move!); break; }
+      case "gameDone": leaveGame(r); break;
       case "pick": {
         const n = t.dataset.name!;
         const max = h?.kind === "reward" ? h.pick : h?.kind === "pickCollection" ? h.count : 1;

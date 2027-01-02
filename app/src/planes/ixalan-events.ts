@@ -85,6 +85,7 @@ export const IXALAN_EVENTS: GameEvent[] = [
       { id: "donate", label: "Donate", detail: "Lose 7 life. Gain a relic of Ixalan.", blocked: tooWeak(7), run: (c) => { c.loseLife(7); const r = c.gainRelic(); return r ? `"Excellent year," she says, holding the cup to a candle. In return you receive the ${r}.` : "\"Excellent year,\" she says. The reliquary, she regrets, is empty: you own it all already."; } },
       { id: "confess", label: "Ask for a blessing", detail: "Pay 15 gold. Heal 9.", blocked: needGold(15), run: (c) => { c.gainGold(-15); c.heal(9); return "It works surprisingly well. You keep your collar buttoned all the same."; } },
       { id: "curtain", label: "Pull back the curtain", detail: "Even odds: 50 gold, or lose 4 life.", blocked: tooWeak(4), run: (c) => { if (evenOdds(c)) { c.gainGold(50); return "Sunlight! The chapel is empty at once, and the collection box stands there alone. 50 gold."; } c.loseLife(4); return "It's already evening. You lose 4 life and the bishop's good opinion."; } },
+      { id: "leave", label: "Remember another appointment", detail: "Heal 2.", run: (c) => { c.heal(2); return "\"Of course,\" says the bishop. \"We're open all night.\" You walk until you can hear birds again."; } },
     ],
   },
   {

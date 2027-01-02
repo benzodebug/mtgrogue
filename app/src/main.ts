@@ -18,6 +18,7 @@ import {
   deckSizeOk, settle, save, minDeckOf, filledDeck, BASE_LIFE, setRun, planeOf, nextPlanes,
 } from "./run.ts";
 import { RunScreen, planeImages, worldsHtml } from "./runscreen.ts";
+import "./games.css";
 import { icon, type Icon } from "./icons.ts";
 import { setStage, cut } from "./stage.ts";
 import { ask, asking, moveFocus, trapTab } from "./dialog.ts";

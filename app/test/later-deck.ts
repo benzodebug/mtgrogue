@@ -6,6 +6,7 @@ import { cardInfo, powerOf } from "../src/cards.ts";
 import * as R from "../src/run.ts";
 import { PLANES } from "../src/planes/index.ts";
 import type { PlaneMap } from "../src/planemap.ts";
+import { sensibleMove } from "../src/eventgames.ts";
 /** How good the best way from this spot is: many elites or as few as there can be, and a shop before the boss. */
 export function wayFrom(m: PlaneMap, row: number, i: number, elite: boolean): number {
   const s = m.rows[row][i], here = (s.kind === "elite" ? (elite ? 10 : -10) : 0) + (row === m.rows.length - 2 && s.kind === "shop" ? 5 : 0);
@@ -29,13 +30,14 @@ export function laterRun(ch: Character, seed: number, planes = 1) {
 export function walk(r: R.Run, ch: Character, seed: number, elite: boolean, there: () => boolean) {
   const own = (n: string) => { const c = cardInfo(n)!; return c.colors.every((x) => ch.color.includes(x)); };
   const best = (xs: string[]) => [...xs].sort((a, b) => Number(own(b)) - Number(own(a)) || powerOf(b) - powerOf(a))[0];
-  for (let guard = 0; !r.result && guard < 600; guard++) {
+  for (let guard = 0; !r.result && guard < 1500; guard++) {
     R.settle(r);
     const h = r.queue[0];
     if (!h && there()) return;
     if (r.step === 0 && there()) return;
     if (h) {
       if (h.kind === "text") R.ackText(r);
+      else if (h.kind === "game") { const g = h.game, me = { life: r.life, gold: r.gold, rnd: R.rndOf(r) }; if (g.over != null) R.leaveGame(r); else R.playMove(r, sensibleMove(g, me)); }
       else if (h.kind === "reward") R.takeReward(r, h.offer.length ? [best(h.offer)] : []);
       else if (h.kind === "deck") { R.setDeck(r, R.filledDeck(r, ch)); R.ackDeck(r); }
       else if (h.kind === "relic") R.ackRelic(r);

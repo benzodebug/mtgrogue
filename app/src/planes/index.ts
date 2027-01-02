@@ -11,6 +11,7 @@ import { LORWYN, LORWYN_EXTRA_RELICS } from "./lorwyn.ts";
 import { TARKIR, TARKIR_EXTRA_RELICS } from "./tarkir.ts";
 import { AMONKHET, AMONKHET_EXTRA_RELICS } from "./amonkhet.ts";
 import { SECOND_BOSSES } from "./second-bosses.ts";
+import { PLAYED_EVENTS } from "./played-events.ts";
 import type { Plane, Enemy } from "./types.ts";
 
 export const PLANES: Plane[] = [INNISTRAD, THEROS, LORWYN, ZENDIKAR, IXALAN, TARKIR, RAVNICA, PHYREXIA, AMONKHET];
@@ -24,6 +25,7 @@ for (const p of PLANES) {
   Object.assign(p.environments, b.places);
   registerRelics([b.signature, ...b.relics]);
 }
+for (const p of PLANES) p.events = [...p.events, ...PLAYED_EVENTS(p)];
 export const START_PLANE = INNISTRAD.id;
 /** How many planes a run crosses: one per act. */
 export const PLANES_PER_RUN = 3;

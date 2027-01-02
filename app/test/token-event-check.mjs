@@ -19,16 +19,10 @@ const PORT = 8147 + SLOT * 100, DBG = 9347 + SLOT * 100;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 const STEP = fs.readFileSync("test/browser-duel.mjs", "utf8").match(/const STEP = `([\s\S]*?)`;\r?\n/)[1];
-const EVENTS = [], PLANE_OF = {};
-for (const f of fs.readdirSync("src/planes")) {
-  const src = fs.readFileSync("src/planes/" + f, "utf8"), plane = src.match(/^const P = "(\w+)"/m)?.[1];
-  for (const m of src.matchAll(/id: "(\w+)", planeId: P, category/g)) { EVENTS.push(m[1]); PLANE_OF[m[1]] = plane; }
-}
-for (const plane of ["lorwyn", "tarkir", "amonkhet"]) { // written with craft-kit.ts: event("id", "category", …, and the cursed ones as lists
-  const src = fs.readFileSync(`src/planes/${plane}-events.ts`, "utf8");
-  for (const m of [...src.matchAll(/^  event\("(\w+)", "\w+", \[/gm), ...src.matchAll(/^    \["(\w+)", "[^"]*", "[^"]*",$/gm)]) { EVENTS.push(m[1]); PLANE_OF[m[1]] = plane; }
-}
-for (const m of fs.readFileSync("src/planes/cursed-events.ts", "utf8").matchAll(/event\("(\w+)", "(\w+)"/g)) { EVENTS.push(m[2]); PLANE_OF[m[2]] = m[1]; }
+// every event of every plane, from the game's own data ("plane/id": a few are on all of them)
+globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+const { PLANES } = await import("../src/planes/index.ts"), EVENTS = [], PLANE_OF = {};
+for (const p of PLANES) for (const e of p.events) if (!PLANE_OF[e.id]) { EVENTS.push(e.id); PLANE_OF[e.id] = p.id; }
 
 const server = spawn(process.execPath, ["launcher/serve.mjs", String(PORT)], { stdio: "ignore", env: { ...process.env, RW_NO_OPEN: "1" } });
 const chrome = spawn(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-te" + (SLOT || ""))}`, "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
@@ -70,7 +64,7 @@ try {
   await until("!!window.__rw.run()");
 
   // ---- 1. events ----
-  const atEvent = (ev) => `(r) => { delete r.map; r.queue = []; r.fight = null; r.result = null; r.step = 1; r.planeId = ${JSON.stringify(PLANE_OF[ev])}; r.life = 18; r.gold = 100; r.curses = []; r.node = { kind: "event", done: false, eventId: ${JSON.stringify(ev)} }; }`;
+  const atEvent = (ev) => `(r) => { delete r.map; r.queue = []; r.fight = null; r.result = null; r.step = 1; r.planeId = ${JSON.stringify(PLANE_OF[ev])}; r.life = 18; r.gold = 100; r.curses = []; r.facts = { quill: 1 }; r.node = { kind: "event", done: false, eventId: ${JSON.stringify(ev)} }; }`;
   const look = () => evalJs(`(() => { const img = document.querySelector(".ev-art img"), cs = [...document.querySelectorAll(".choice")]; return { title: document.querySelector(".ev-info h2")?.textContent, art: !!img && img.complete && img.naturalWidth > 0, choices: cs.map(c => c.querySelector("b").textContent), low: Math.round(Math.max(...cs.map(c => c.getBoundingClientRect().bottom))) }; })()`);
   for (const ev of process.env.RW_ONLY === "attack" ? [] : EVENTS.filter((_, i) => i % PARTS === PART - 1)) {
     await load(atEvent(ev));

@@ -28,6 +28,7 @@ export const RUN_STEP = `(() => {
     case "startPack": case "pack": return click(run("ackPack"), run("skipPack"), run("openPack"));
     case "deck": return click(run("fillDeck"), run("ackDeck"));
     case "text": return click(run("ack"));
+    case "game": return click(run("gameDone"), run("gameMove")) ?? "watches";
     case "relic": return click(run("ackRelic"));
     case "reward": return document.querySelector(".reward-card.on") ? click(run("take")) : click(run("pick"), run("skip"));
     case "pickCollection": return document.querySelector(".pick-card.on") ? click(run("pickDone")) : click(run("pick"), run("pickSkip"));

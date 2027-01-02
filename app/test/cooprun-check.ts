@@ -6,7 +6,7 @@ export {};
 const store = new Map<string, string>();
 (globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
 const R = await import("../src/run.ts");
-const C = await import("../src/cooprun.ts"), { relicById } = await import("../src/relics.ts");
+const C = await import("../src/cooprun.ts"), { relicById } = await import("../src/relics.ts"), { movesOf } = await import("../src/eventgames.ts");
 const { CHARACTERS } = await import("../src/characters.ts");
 const { planesOfAct, enemyById, PLANES_PER_RUN } = await import("../src/planes/index.ts");
 type Msg = { meet: import("../src/cooprun.ts").Meeting } | import("../src/cooprun.ts").RunMsg;
@@ -53,6 +53,7 @@ for (let i = 0; i < runs; i++) {
     const other = p.friend?.co?.seq === r.co!.seq ? p.friend.co!.vote : null, life = r.life, h = r.queue[0];
     if (h) switch (h.kind) {
       case "text": R.ackText(r); break;
+      case "game": if (h.game.over != null) R.leaveGame(r); else if (!R.playMove(r, pick(movesOf(h.game, r)))) fail(`${tag}: a move was refused`); break;
       case "reward": R.takeReward(r, h.offer.length && rand() < 0.8 ? [pick(h.offer)] : []); break;
       case "pack": case "startPack": R.ackPack(r); break;
       case "relic": R.ackRelic(r); break;
