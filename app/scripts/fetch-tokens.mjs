@@ -1,4 +1,4 @@
-// One-off data fetch: src/data/tokens.json, the token pictures the table shows (Zombies, Spirits, Wolves…).
+// One-off data fetch: src/data/tokens.json, the token pictures the table shows (Zombies, Spirits, Wolvesâ€¦).
 //  - every token of the planes' blocks (every plane built; a token can have several pictures: ISD has three Zombies);
 //  - for the older sets, which had no printed tokens, the tokens Scryfall links to their cards, in the oldest printing.
 // Only which printing to show is stored; the pictures load like every other card's (src/cardimg.ts).
@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const BLOCK = ["tisd", "tdka", "tavr", "tzen", "twwk", "troe", "trav", "tgpt", "tdis", "tths", "tbng", "tjou", "txln", "trix", "tsom", "tmbs", "tnph"];
+const BLOCK = ["tisd", "tdka", "tavr", "tzen", "twwk", "troe", "trav", "tgpt", "tdis", "tths", "tbng", "tjou", "txln", "trix", "tsom", "tmbs", "tnph", "tlrw", "tmor", "tktk", "tfrf", "tdtk", "takh", "thou"];
 const app = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const HEADERS = { "User-Agent": "card-data-script/1.0", Accept: "application/json", "Content-Type": "application/json" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

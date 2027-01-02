@@ -39,7 +39,7 @@ try {
   await send("Page.enable"); await send("Runtime.enable");
   await size(1500, 950);
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await until("!!window.__rw");
   await evalJs(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
   await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
@@ -67,7 +67,7 @@ try {
   for (const n of [1, 6, 8, 13]) {
     const set = ids.slice(0, n);
     await size(1500, 950);
-    await load(`(r) => { r.queue = []; r.result = null; r.curses = []; r.relics = ${JSON.stringify(set)}; }`);
+    await load(`(r) => { r.queue = []; r.result = null; r.step = 0; const e = r.map.rows[0][0].enemyId; r.node = { kind: "fight", done: false, enemyId: e }; r.fight = { enemyId: e, elite: false, lifeDelta: 0, cutCards: 0, reward: { gold: [18, 26], pack: "normal", curated: "normal" }, fromEvent: false }; r.curses = []; r.relics = ${JSON.stringify(set)}; }`);
     await evalJs(`document.querySelector('[data-run="fight"]').click()`);
     if (!(await until('window.__rw.duel.prompt?.input.type === "mulligan"', 40000))) { check(false, `${n} relics: the duel starts`); continue; }
     const hand = await evalJs(`window.__rw.duel.zone(window.__rw.duel.me.id, "hand")?.count`);

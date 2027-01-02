@@ -10,11 +10,14 @@ export type Sfx =
 
 const KEY = "rw.sound";
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY) ?? "null"); } catch { return null; } })();
-const state = { volume: typeof saved?.volume === "number" ? saved.volume : 0.5, muted: !!saved?.muted, ambient: saved?.ambient !== false };
+const state = { volume: typeof saved?.volume === "number" ? saved.volume : 0.5, muted: !!saved?.muted, ambient: saved?.ambient !== false,
+  effects: typeof saved?.effects === "number" ? saved.effects : 1, ambience: typeof saved?.ambience === "number" ? saved.ambience : 1 };
 const persist = () => localStorage.setItem(KEY, JSON.stringify(state));
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+/** Effects and ambience each have a volume of their own under the overall one. */
+const parts: Partial<Record<"effects" | "ambience", GainNode>> = {};
 function audio(): AudioContext | null {
   if (typeof window === "undefined" || !("AudioContext" in window)) return null;
   if (!ctx) {
@@ -25,15 +28,18 @@ function audio(): AudioContext | null {
     const limiter = ctx.createDynamicsCompressor();
     limiter.threshold.value = -8; limiter.ratio.value = 8; limiter.attack.value = 0.003; limiter.release.value = 0.2;
     master.connect(limiter).connect(ctx.destination);
+    for (const p of ["effects", "ambience"] as const) { const g = (parts[p] = ctx.createGain()); g.gain.value = state[p] ** 2; g.connect(master); }
   }
   if (ctx.state === "suspended") void ctx.resume();
   return ctx;
 }
-const level = () => (state.muted ? 0 : state.volume * 1.4);
+/** The ear hears loudness in steps of a ratio: squared, the slider's lower half isn't all "loud". (Half way is as loud as it always was.) */
+const level = () => (state.muted ? 0 : state.volume ** 2 * 2.8);
 function applyVolume() { if (master && ctx) master.gain.setTargetAtTime(level(), ctx.currentTime, 0.02); }
 
 export const soundState = () => ({ ...state });
 export function setVolume(v: number) { state.volume = Math.max(0, Math.min(1, v)); applyVolume(); persist(); }
+export function setPart(p: "effects" | "ambience", v: number) { state[p] = Math.max(0, Math.min(1, v)); if (ctx) parts[p]?.gain.setTargetAtTime(state[p] ** 2, ctx.currentTime, 0.02); persist(); }
 export function setMuted(m: boolean) { state.muted = m; applyVolume(); persist(); updateAmbient(); }
 export function setAmbientOn(on: boolean) { state.ambient = on; persist(); updateAmbient(); }
 
@@ -64,9 +70,11 @@ if (typeof window !== "undefined") {
 }
 
 const lastTake = new Map<string, number>();
+let lastClick = -1000;
 /** Play an effect. `variant` picks a special version when there is one (a spell's colour: "cast" + "R"). */
 export function sfx(name: Sfx, variant?: string) {
   if (state.muted || state.volume <= 0) return;
+  if (name === "click") { if (performance.now() - lastClick < 80) return; lastClick = performance.now(); } // one click, one sound
   const key = variant && takes[`${name}.${variant}`] ? `${name}.${variant}` : name;
   const n = takes[key];
   let i = Math.floor(Math.random() * n);
@@ -80,7 +88,7 @@ export function sfx(name: Sfx, variant?: string) {
     src.buffer = b;
     src.playbackRate.value = 0.96 + Math.random() * 0.08;
     g.gain.value = 0.85 + Math.random() * 0.15;
-    src.connect(g).connect(master);
+    src.connect(g).connect(parts.effects!);
     src.start();
   });
 }
@@ -101,7 +109,7 @@ function updateAmbient() {
   if (!want || !a || !master) return;
   const out = a.createGain();
   out.gain.value = 0;
-  out.connect(master);
+  out.connect(parts.ambience!);
   let src: AudioBufferSourceNode | null = null, stopped = false;
   ambientNow = {
     name: want,

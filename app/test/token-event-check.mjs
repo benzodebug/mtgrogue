@@ -14,7 +14,8 @@ const maxSeconds = Number(process.argv[2] ?? 100);
 const out = path.resolve("test/out");
 fs.mkdirSync(out, { recursive: true });
 const CHROME = ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find((p) => fs.existsSync(p));
-const PORT = 8147, DBG = 9347;
+const SLOT = Number(process.env.RW_SLOT ?? 0), [PART, PARTS] = (process.env.RW_PART ?? "1/1").split("/").map(Number); // RW_PART=2/4: only the second quarter of the events; RW_SLOT: several at once
+const PORT = 8147 + SLOT * 100, DBG = 9347 + SLOT * 100;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const t0 = Date.now();
 const STEP = fs.readFileSync("test/browser-duel.mjs", "utf8").match(/const STEP = `([\s\S]*?)`;\r?\n/)[1];
@@ -23,10 +24,14 @@ for (const f of fs.readdirSync("src/planes")) {
   const src = fs.readFileSync("src/planes/" + f, "utf8"), plane = src.match(/^const P = "(\w+)"/m)?.[1];
   for (const m of src.matchAll(/id: "(\w+)", planeId: P, category/g)) { EVENTS.push(m[1]); PLANE_OF[m[1]] = plane; }
 }
+for (const plane of ["lorwyn", "tarkir", "amonkhet"]) { // written with craft-kit.ts: event("id", "category", …, and the cursed ones as lists
+  const src = fs.readFileSync(`src/planes/${plane}-events.ts`, "utf8");
+  for (const m of [...src.matchAll(/^  event\("(\w+)", "\w+", \[/gm), ...src.matchAll(/^    \["(\w+)", "[^"]*", "[^"]*",$/gm)]) { EVENTS.push(m[1]); PLANE_OF[m[1]] = plane; }
+}
 for (const m of fs.readFileSync("src/planes/cursed-events.ts", "utf8").matchAll(/event\("(\w+)", "(\w+)"/g)) { EVENTS.push(m[2]); PLANE_OF[m[2]] = m[1]; }
 
 const server = spawn(process.execPath, ["launcher/serve.mjs", String(PORT)], { stdio: "ignore", env: { ...process.env, RW_NO_OPEN: "1" } });
-const chrome = spawn(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-te")}`, "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
+const chrome = spawn(CHROME, ["--headless=new", "--mute-audio", `--remote-debugging-port=${DBG}`, `--user-data-dir=${path.join(out, "profile-te" + (SLOT || ""))}`, "--window-size=1500,950", "--no-first-run", "--no-default-browser-check", "about:blank"], { stdio: "ignore" });
 let exit = 1;
 const problems = [], errors = [];
 const bad = (s) => { problems.push(s); console.log("PROBLEM:", s); };
@@ -56,7 +61,7 @@ try {
   await send("Page.enable"); await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await until("!!window.__rw");
   await evalJs(`${process.env.RW_FRESH ? 'localStorage.removeItem("mtg.cardImages.v3");' : ""} localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
   await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
@@ -65,9 +70,9 @@ try {
   await until("!!window.__rw.run()");
 
   // ---- 1. events ----
-  const atEvent = (ev) => `(r) => { r.queue = []; r.fight = null; r.result = null; r.step = 1; r.planeId = ${JSON.stringify(PLANE_OF[ev])}; r.life = 18; r.gold = 100; r.curses = []; r.node = { kind: "event", done: false, eventId: ${JSON.stringify(ev)} }; }`;
+  const atEvent = (ev) => `(r) => { delete r.map; r.queue = []; r.fight = null; r.result = null; r.step = 1; r.planeId = ${JSON.stringify(PLANE_OF[ev])}; r.life = 18; r.gold = 100; r.curses = []; r.node = { kind: "event", done: false, eventId: ${JSON.stringify(ev)} }; }`;
   const look = () => evalJs(`(() => { const img = document.querySelector(".ev-art img"), cs = [...document.querySelectorAll(".choice")]; return { title: document.querySelector(".ev-info h2")?.textContent, art: !!img && img.complete && img.naturalWidth > 0, choices: cs.map(c => c.querySelector("b").textContent), low: Math.round(Math.max(...cs.map(c => c.getBoundingClientRect().bottom))) }; })()`);
-  for (const ev of process.env.RW_ONLY === "attack" ? [] : EVENTS) {
+  for (const ev of process.env.RW_ONLY === "attack" ? [] : EVENTS.filter((_, i) => i % PARTS === PART - 1)) {
     await load(atEvent(ev));
     await until(`(() => { const i = document.querySelector(".ev-art img"); return i && i.complete && i.naturalWidth > 0; })()`, 6000);
     const s = await look();
@@ -102,14 +107,15 @@ try {
   await click('.booster[data-run="openPack"]'); await sleep(300);
   if ((await evalJs(`document.querySelectorAll(".pack-card").length`)) !== 7) bad("the event's booster didn't open with 7 cards");
 
+  duels: { if (process.env.RW_ONLY === "events") break duels;
   // ---- 2. tokens ----
   const DECK = `[["Swamp", 6], ["Plains", 12], ["Moan of the Unhallowed", 4], ["Midnight Haunting", 4], ["Gather the Townsfolk", 4], ["Icatian Town", 2]]`;
-  await load(`(r) => { r.queue = []; r.result = null; r.step = 0; r.planeId = "innistrad"; r.life = r.maxLife = 90; r.curses = []; r.deck = ${DECK}; r.collection = ${DECK}.slice(2); r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 0, cutCards: 3, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; }`);
+  await load(`(r) => { delete r.map; r.queue = []; r.result = null; r.step = 0; r.planeId = "innistrad"; r.life = r.maxLife = 90; r.curses = []; r.deck = ${DECK}; r.collection = ${DECK}.slice(2); r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 0, cutCards: 3, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; }`);
   await click('[data-run="fight"]');
   await until(`!!window.__rw.duel.prompt && window.__rw.duel.view?.turn <= 1`, 40000);
   const TOKENS = `[...document.querySelectorAll(".field .perm[data-card]")].map(e => ({ e, c: window.__rw.duel.card(e.dataset.card) })).filter(x => x.c?.identity.isToken).map(({ e, c }) => { const i = e.querySelector(".card img"); return { id: c.id, name: c.identity.name, src: i?.getAttribute("src") ?? null, ok: !!i && i.complete && i.naturalWidth > 0 }; })`;
   let toks = [], bySize = 0;
-  while (Date.now() - t0 < maxSeconds * 1000) {
+  for (const end = Date.now() + maxSeconds * 1000; Date.now() < end;) {
     await sleep(60);
     const r = await evalJs(STEP);
     if (r.state === "over") break;
@@ -136,7 +142,7 @@ try {
   }
   // ---- 3. a creature that must attack ----
   const JUG = `[["Swamp", 18], ["Juggernaut", 12]]`;
-  await load(`(r) => { r.queue = []; r.result = null; r.step = 0; r.planeId = "innistrad"; r.life = r.maxLife = 90; r.curses = []; r.deck = ${JUG}; r.collection = ${JUG}.slice(1); r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 60, cutCards: 3, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; }`);
+  await load(`(r) => { delete r.map; r.queue = []; r.result = null; r.step = 0; r.planeId = "innistrad"; r.life = r.maxLife = 90; r.curses = []; r.deck = ${JUG}; r.collection = ${JUG}.slice(1); r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 60, cutCards: 3, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; }`);
   await click('[data-run="fight"]');
   await until(`!!window.__rw.duel.prompt && window.__rw.duel.view?.turn <= 1`, 40000);
   const mustAttack = `(() => { const d = window.__rw.duel, i = d.prompt?.input; return i?.type === "chooseAttackers" && i.attackers.some(a => d.card(a.attackerId)?.identity?.name === "Juggernaut"); })()`;
@@ -162,6 +168,7 @@ try {
     if (!/Juggernaut/.test(before) || !again || !said) bad("a creature that must attack isn't explained");
     await click('[data-do="attack"]');
     if (!(await until(`!(${mustAttack})`, 8000))) bad("the forced attack didn't go through");
+  }
   }
   console.log("page errors:", errors.length ? [...new Set(errors)].slice(0, 10).join("\n") : "none");
   if (errors.length) bad("page errors");

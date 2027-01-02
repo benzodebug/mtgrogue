@@ -14,6 +14,9 @@ pack's own licence file on 2026-12-28. `app/scripts/build-sounds.py` mixes them 
 | rock_* | https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx |
 | cloth.wav, cloth-heavy.wav | https://opengameart.org/content/rpg-sound-pack |
 | sword_clash.* | StarNinjas: https://opengameart.org/content/20-sword-sound-effects-attacks-and-clashes |
+| whoosh_427823 | Kinoton, Whoosh #1 (Freesound preview mp3, licence checked 2027-01-02): https://freesound.org/people/Kinoton/sounds/427823 |
+| whoosh_60007, whoosh_60026 | qubodup (same): https://freesound.org/people/qubodup/sounds/60007 and https://freesound.org/people/qubodup/sounds/60026 |
+| stick_swing_* | Joao_Janz, Wooden Stick Swing (same; the number is the Freesound id): https://freesound.org/people/Joao_Janz/sounds/485271 |
 | ghostbreath | https://opengameart.org/content/ghost-breath |
 | storm_arwen_2022 | A field recording of wind: https://opengameart.org/content/storm-arwen-2022 |
 | wind1 | https://opengameart.org/content/wind1 |

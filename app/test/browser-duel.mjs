@@ -82,6 +82,7 @@ const STEP = `(() => {
       if (true) did = (click('[data-do="targets"]:not([disabled])') || click('[data-do="cancelTargets"]')) && "targets done";
       break;
     }
+    case "chooseCombatDamageAssignment": did = click('[data-do="assign"]:not([disabled])') && "split"; break; // (not the first button: that is a −)
     case "chooseBoolean": did = click('[data-do="bool"][data-v="1"]') && "yes"; break;
     case "chooseFromSelection": if (click('[data-do="pickOption"]')) { did = "option"; break; } document.querySelector('#modal input[name="sel"]')?.click(); did = click('[data-do="selection"]') && "select"; break;
     // scry: send the first card to the bottom, keep the rest
@@ -138,7 +139,7 @@ try {
   await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
   const navAt = Date.now();
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   console.log(`[${secs()}s] page opened; crossOriginIsolated =`, await (async () => { await sleep(800); return evalJs("crossOriginIsolated"); })());
 
   // A run left in the test profile would open the run screen: start from character select
@@ -209,7 +210,7 @@ try {
   // Begin opens the run screen: go on into its first fight
   await sleep(800);
   await evalJs("for (let i = 0; i < 12; i++) for (const a of [\"openPack\", \"skipPack\", \"ackPack\", \"ackDeck\"]) document.querySelector(`[data-run=\"${a}\"]`)?.click();"); // the starting packs, and the suggested deck
-  await evalJs(`document.querySelector('[data-run="ack"]')?.click()`);
+  await evalJs(`document.querySelector('[data-run="ack"]')?.click(); document.querySelector(".spot.now")?.click()`); // the map: its first spot is a fight
   await sleep(500);
   await evalJs(`document.querySelector('[data-run="fight"]')?.click()`);
   await sleep(900);

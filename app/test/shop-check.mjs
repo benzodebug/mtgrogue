@@ -44,7 +44,7 @@ try {
   await send("Page.enable"); await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await until("!!window.__rw");
   await evalJs(`localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.zoom", "auto"); window.__old = 1; location.reload()`);
   await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
@@ -52,7 +52,7 @@ try {
   await click('[data-do="begin"]'); await click('[data-do="startPlane"]');
   await until("!!window.__rw.run()");
 
-  const toShop = (gold) => `(r) => { r.queue = []; r.fight = null; r.result = null; r.step = 3; r.life = 9; r.gold = ${gold}; r.trail = ["A", "B", "C", "D"]; r.node = { kind: "event", done: true, eventId: "old_church" }; }`;
+  const toShop = (gold) => `(r) => { delete r.map; r.queue = []; r.fight = null; r.result = null; r.step = 3; r.life = 9; r.gold = ${gold}; r.trail = ["A", "B", "C", "D"]; r.node = { kind: "event", done: true, eventId: "old_church" }; }`;
   await load(toShop(400));
   const PICS = `(() => { const p = [...document.querySelectorAll(".shop-room img")]; return p.length >= 9 && p.every(i => i.complete && i.naturalWidth > 0); })()`; // keeper, 6 cards, 2 boosters
   await until(PICS, 12000);
@@ -102,7 +102,7 @@ check(s.shop.relics.length === 3 && !s.shop.relics.some((x) => x.sold || b.shop.
   check(s.head === "shop" && s.gold === b.gold + 16 && s.coll === b.coll - 2 && s.deck === b.deck && s.shop.full.sell.left === 1, "sold two spare cards for 16, the deck unchanged");
   await click('[data-run="sellCards"]'); await click('[data-run="pickSkip"]'); s = await state();
   check(s.head === "shop" && s.shop.full.sell.left === 1, "changing your mind about selling costs nothing");
-  await click('.shop-keeper [data-run="deck"]'); await sleep(300);
+  await click('.run-buttons [data-run="deck"]'); await sleep(300);
   check(await evalJs(`document.body.dataset.screen`) !== "run", "the deck screen opens from the shop");
   await click('[data-db="done"]'); await sleep(300); s = await state();
   check(await evalJs(`document.body.dataset.screen === "run" && !!document.querySelector(".shop-room")`), "and leads back to it");
@@ -115,7 +115,7 @@ check(s.shop.relics.length === 3 && !s.shop.relics.some((x) => x.sold || b.shop.
   await load(toShop(12)); await sleep(800); await shot("poor");
   check((await evalJs(`document.querySelectorAll(".shop-item button:not([disabled])").length`)) === (await evalJs(`window.__rw.run().queue[0].cards.filter(c => c.price <= 12).length`)), "with 12 gold only what costs 12 or less can be bought");
   // a run from before the shop: at the boss, which was step 4 then
-  await load(`(r) => { r.queue = []; r.step = 4; r.trail = ["A", "B", "C", "D"]; r.node = { kind: "boss", done: false, enemyId: "griselbrand" }; r.fight = { enemyId: ${JSON.stringify(b.fight ?? s.fight)}, elite: false, lifeDelta: 0, cutCards: 0, reward: { gold: [80, 100] }, fromEvent: false }; r.fight.enemyId = r.node.enemyId = ${JSON.stringify(s.fight)}; }`);
+  await load(`(r) => { delete r.map; r.queue = []; r.step = 4; r.trail = ["A", "B", "C", "D"]; r.node = { kind: "boss", done: false, enemyId: "griselbrand" }; r.fight = { enemyId: ${JSON.stringify(b.fight ?? s.fight)}, elite: false, lifeDelta: 0, cutCards: 0, reward: { gold: [80, 100] }, fromEvent: false }; r.fight.enemyId = r.node.enemyId = ${JSON.stringify(s.fight)}; }`);
   const boss = s.fight; s = await state();
   check(s.step === 5 && s.kind === "boss" && s.fight === boss && s.head === null, "a run saved at the boss before shops existed is still at the boss");
 

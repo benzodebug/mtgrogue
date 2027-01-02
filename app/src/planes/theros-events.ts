@@ -102,7 +102,7 @@ export const THEROS_EVENTS: GameEvent[] = [
     art: { name: "Arena Athlete", set: "THS" },
     text: "Forty thousand people are shouting, and one of the wrestlers hasn't turned up. The referee looks you over. \"You've got shoulders,\" he says.",
     choices: [
-      { id: "wrestle", label: "Wrestle the soldiers", detail: "Fight The Akroan Phalanx (20 life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.", run: (c) => { c.fight("akros_phalanx", { gold: [30, 30], curated: "rare" }, -2); return "It turns out that \"wrestling\" is a loose term here. They've brought spears."; } },
+      { id: "wrestle", label: "Wrestle the soldiers", detail: "Fight The Akroan Phalanx (LIFE life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.", foe: { id: "akros_phalanx", life: -2 }, run: (c) => { c.fight("akros_phalanx", { gold: [30, 30], curated: "rare" }, -2); return "It turns out that \"wrestling\" is a loose term here. They've brought spears."; } },
       { id: "race", label: "Run the long race", detail: "Lose 3 life. 2 more maximum life.", blocked: tooWeak(3), run: (c) => { c.loseLife(3); c.gainMaxLife(2); return "You come in ninth. The first eight had wings or hooves. 2 more maximum life."; } },
       { id: "bet", label: "Bet on the minotaur", detail: "Stake 20 gold. Even odds: win 45 gold, or lose the stake.", blocked: needGold(20), run: (c) => { if (evenOdds(c)) { c.gainGold(45); return "He wins the wrestling. Also, by accident, the discus. You collect 45 gold."; } c.gainGold(-20); return "It was the poetry round. There go your 20 gold."; } },
     ],

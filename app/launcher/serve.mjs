@@ -1,4 +1,4 @@
-// Roguewalker launcher: serves the built game (dist/) on localhost and opens it in the default browser.
+﻿// Roguewalker launcher: serves the built game (dist/) on localhost and opens it in the default browser.
 // The page must be cross-origin isolated (Forge needs SharedArrayBuffer), so every response carries COOP/COEP,
 // and Scryfall card images go through the same-origin /scryimg proxy (same as vite.config.ts).
 // Run: node launcher/serve.mjs [port]   (Roguewalker.bat does this for you)
@@ -15,7 +15,7 @@ const url = `http://localhost:${port}/`;
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".mjs": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".wasm": "application/wasm", ".json": "application/json", ".svg": "image/svg+xml",
-  ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".rkyv": "application/octet-stream", ".mp3": "audio/mpeg",
+  ".png": "image/png", ".jpg": "image/jpeg", ".ico": "image/x-icon", ".rkyv": "application/octet-stream", ".mp3": "audio/mpeg", ".woff2": "font/woff2",
 };
 const ISOLATION = { "Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "require-corp", "Cross-Origin-Resource-Policy": "same-origin" };
 

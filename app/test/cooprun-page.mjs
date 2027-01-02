@@ -92,6 +92,7 @@ try {
         await shot("5-left", [other]);
         await p.until(`document.body.dataset.screen === "select"`, "Leave doesn't lead to the menu", 5);
         await shot("5-menu", [p]);
+        await p.click('[data-do="toTitle"]'); await sleep(300); // the way back to the table stands in the title menu
         if (!await p.click(`[data-do="coopContinue"][data-id="${p === host ? "host" : "guest"}"]`)) { bad(p.name + ": no Continue with your friend"); await p.shot("nocontinue"); }
         await each((q) => back(q, p.name + " left and continued"));
       }

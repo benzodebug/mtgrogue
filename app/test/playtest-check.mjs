@@ -44,7 +44,7 @@ try {
   await send("Page.enable"); await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await until("!!window.__rw");
   await evalJs(`localStorage.removeItem("rw.playtest"); localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
   await until(`!window.__old && (() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 40000);
@@ -56,7 +56,7 @@ try {
   const seen = (sel) => evalJs(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && e.getClientRects().length > 0; })()`);
   const st = () => evalJs(`(() => { const d = window.__rw.duel, v = d.view; if (!v) return null; return { life: d.me.life, set: d.lifeIsSet(d.me.id), over: v.gameOver, turn: v.turn, step: v.step, mine: v.activePlayerId === d.me.id, stack: v.stack.length, prompt: d.prompt?.input.type ?? null, hand: d.zone(d.me.id, "hand")?.count, seatPlay: d.prompt?.input.type === "chooseAction" && d.prompt.input.actions.some(a => a.type === "activateAbility" && d.zone(d.me.id, "command")?.cards.some(c => c.id === a.cardId && /Seat of/.test(c.identity.name))) }; })()`);
   const log = () => evalJs('document.querySelector("#log").innerText');
-  const toFight = `(r) => { r.queue = []; r.result = null; r.life = 9; }`;
+  const toFight = `(r) => { r.queue = []; r.result = null; r.life = 9; r.step = 0; r.map.at = [0]; const e = r.map.rows[0][0].enemyId; r.node = { kind: "fight", done: false, enemyId: e }; r.fight = { enemyId: e, elite: false, lifeDelta: 0, cutCards: 0, reward: { gold: [18, 26], pack: "normal", curated: "normal" }, fromEvent: false }; }`;
   const go = async () => { await click('[data-run="fight"]'); const ok = await until('window.__rw.duel.prompt?.input.type === "mulligan"', 40000); await sleep(600); return ok; }; // new buttons ignore clicks for 0.45 s
   /** Let the duel bot play until the expression holds. */
   const playUntil = async (e, ms) => { for (const end = Date.now() + ms; Date.now() < end; await sleep(60)) { if (await evalJs(e).catch(() => false)) return true; await evalJs(STEP).catch(() => {}); } return false; };
@@ -118,7 +118,7 @@ try {
   // the next duel, with the option off
   await evalJs('document.querySelector("#playtestOn").click()');
   check(!(await seen("#healBtn")), "option off: gone from the run screen");
-  await evalJs(`(() => { for (let i = 0; i < 60 && (!window.__rw.run().fight || window.__rw.run().queue.length); i++) { for (const s of ['[data-run="openPack"]', '[data-run="ackPack"]', '[data-run="skip"]', '[data-run="ack"]', '[data-run="route"]', '[data-run="pickSkip"]', '[data-run="ackRelic"]']) document.querySelector(s)?.click(); const c = [...document.querySelectorAll('[data-run="choose"]:not([disabled])')].pop(); c?.click(); } })()`);
+  await evalJs(`(() => { for (let i = 0; i < 60 && (!window.__rw.run().fight || window.__rw.run().queue.length); i++) { for (const s of ['[data-run="openPack"]', '[data-run="ackPack"]', '[data-run="skip"]', '[data-run="ack"]', '[data-run="route"]', '[data-run="spot"]', '[data-run="pickSkip"]', '[data-run="ackRelic"]']) document.querySelector(s)?.click(); const c = [...document.querySelectorAll('[data-run="choose"]:not([disabled])')].pop(); c?.click(); } })()`);
   const where = () => evalJs(`JSON.stringify((() => { const r = window.__rw.run(), d = window.__rw.duel; return { screen: document.body.dataset.screen, step: r.step, node: r.node, queue: r.queue.map(x => x.kind), fight: r.fight?.enemyId ?? null, prompt: d.prompt?.input.type ?? null, engine: !!d.engine, over: d.view?.gameOver ?? null, toast: document.querySelector("#toast").textContent, offers: [...document.querySelectorAll("#runscreen [data-run]")].map(e => e.dataset.run + (e.disabled ? "(off)" : "")).join(" ") }; })())`);
   const before = await where(), started = await go();
   check(started, "the next duel starts after a duel won this way");

@@ -30,7 +30,7 @@ try {
   const shot = async (n) => fs.writeFileSync(path.join(out, `combat-${n}.png`), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).result.data, "base64"));
   await send("Page.enable"); await send("Runtime.enable");
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await until("!!window.__rw");
   const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   await size(1900, 946);
@@ -41,7 +41,7 @@ try {
   const load = async (change) => { await js(`(() => { const r = window.__rw.run(); (${change})(r); localStorage.setItem("rw.run2", JSON.stringify(r)); window.__old = 1; location.reload(); })()`); await until(`!window.__old && !!window.__rw?.run() && document.body.dataset.screen === "run"`); };
 
   const DECK = [["Mons's Goblin Raiders", 9], ["Savannah Lions", 5], ["Plains", 7], ["Mountain", 9]];
-  await load(`(r) => { r.queue = []; r.step = 0; r.planeId = "zendikar"; r.relics = ["obzedat_ledger"]; r.life = r.maxLife = 90; r.deck = ${JSON.stringify(DECK)}; r.collection = ${JSON.stringify(DECK.slice(0, 3))}; r.node = { kind: "fight", done: false, enemyId: "ulamog" }; r.fight = { enemyId: "ulamog", elite: false, lifeDelta: 70, cutCards: 0, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; }`);
+  await load(`(r) => { delete r.map; r.queue = []; r.step = 0; r.planeId = "zendikar"; r.relics = ["obzedat_ledger"]; r.life = r.maxLife = 90; r.deck = ${JSON.stringify(DECK)}; r.collection = ${JSON.stringify(DECK.slice(0, 3))}; r.node = { kind: "fight", done: false, enemyId: "ulamog" }; r.fight = { enemyId: "ulamog", elite: false, lifeDelta: 70, cutCards: 0, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; }`);
   // an enemy that will block: walls and bears. And a record of what the engine itself reports about blocks on my turn.
   await js(`(() => { const d = window.__rw.duel, start = d.start.bind(d), got = d.receiveState.bind(d); window.__sent = new Set();
     d.start = (mine, theirs, ...rest) => start(mine, { ...theirs, cards: [["Forest", 13], ["Wall of Wood", 6], ["Grizzly Bears", 11]].map(([name, count]) => ({ name, count, setCode: "LEA" })) }, ...rest);

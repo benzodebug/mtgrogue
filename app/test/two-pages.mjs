@@ -74,7 +74,6 @@ async function page(name, url, width, height) {
     if (d.method === "Runtime.consoleAPICalled") log.push(d.params.args.map((a) => a.value ?? a.description).join(" ").slice(0, 300));
     if (d.method === "Runtime.exceptionThrown") errors.push(d.params.exceptionDetails?.exception?.description || d.params.exceptionDetails?.text);
     if (d.method === "Runtime.consoleAPICalled" && d.params.type === "error") errors.push(d.params.args.map((a) => a.value ?? a.description).join(" "));
-    if (d.method === "Page.javascriptDialogOpening") void send("Page.handleJavaScriptDialog", { accept: true });
   });
   const send = (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   const ev = async (expression) => {
@@ -95,6 +94,8 @@ async function page(name, url, width, height) {
   await self.size(width, height);
   // both windows in sight, unless RW_HIDDEN=1 leaves the host's behind the friend's, as on one screen
   if (!process.env.RW_HIDDEN) await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  // past the title, and every question the game asks is answered with yes
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: `try { sessionStorage.setItem("rw.straight", "1"); } catch {} setInterval(() => { const d = document.querySelector("#dialog"); if (d && !d.hidden) d.querySelector('[data-answer="yes"]')?.click(); }, 80);` });
   await self.go(url);
   return self;
 }

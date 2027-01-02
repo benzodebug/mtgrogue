@@ -103,7 +103,7 @@ export const ZENDIKAR_EVENTS: GameEvent[] = [
       { id: "join", label: "Join them for a day", detail: "Choose one of three creatures in your colours.",
         run: (c) => { c.offerCards({ from: "both", count: 3, power: [5, 8], filter: mine(c, isCreature), title: "One of them comes along" }); return "It was the map's fault. By evening you're friends, and one of them would like to see where you're going."; } },
       { id: "rest", label: "Rest by the fire", detail: "Heal 6.", run: (c) => { c.heal(6); return "Somebody plays a flute badly. It's the best music you've heard in days."; } },
-      { id: "spar", label: "Challenge them", detail: "Fight The Sea Gate Expedition (20 life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.",
+      { id: "spar", label: "Challenge them", detail: "Fight The Sea Gate Expedition (LIFE life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.", foe: { id: "expedition", life: -6 },
         run: (c) => { c.fight("expedition", { gold: [30, 30], curated: "rare" }, -6); return "\"Finally,\" says the one with the biggest axe."; } },
     ],
   },

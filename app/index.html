@@ -5,50 +5,79 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Roguewalker</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="stylesheet" href="/src/fonts.css" />
     <link rel="stylesheet" href="/src/style.css" />
+    <link rel="stylesheet" href="/src/screens.css" />
   </head>
-  <body data-screen="select">
-    <header class="topbar">
-      <div class="brand">Roguewalker <small>early build</small></div>
-      <div id="status" class="status">Loading the rules engine…</div>
-      <div class="top-actions">
-        <span class="toggle sound-ctl" title="Sound effects and the plane's ambience">
-          <button class="btn small" id="muteBtn" aria-label="Mute">🔊</button>
-          <input type="range" id="volume" min="0" max="100" step="5" aria-label="Volume" />
-          <label title="The plane's background ambience (wind over the moors)"><input type="checkbox" id="ambientOn" /> Ambience</label>
-        </span>
-        <details class="settings"><summary class="btn">⚙ Options</summary><div class="settings-box">
-        <label class="toggle" title="How long the AI's actions stay on screen">AI speed
-          <select id="speed"><option value="1.7">Slow</option><option value="1" selected>Normal</option><option value="0.45">Fast</option><option value="0">Instant</option></select></label>
-        <label class="toggle" title="Animations: Full, Reduced (nothing flies across the screen) or Off (the game plays the same)">Motion
-          <select id="motion"><option value="full">Full</option><option value="reduced">Reduced</option><option value="off">Off</option></select></label>
-        <label class="toggle" title="The large picture of a card in packs, rewards, the shop and the deck screen: whenever you point at it, or only while you hold Ctrl">Card zoom
-          <select id="zoom"><option value="auto">On hover</option><option value="ctrl">Hold Ctrl</option></select></label>
-        <label class="toggle" title="Pay mana costs automatically when you cast (turn off to tap lands yourself)"><input type="checkbox" id="autoPay" checked /> Auto-pay</label>
-        <label class="toggle" title="Skip priority stops where you can't do anything"><input type="checkbox" id="smartStops" checked /> Smart stops</label>
-        <label class="toggle" title="Buttons for testing the game: win the duel, heal to full"><input type="checkbox" id="playtestOn" /> Playtest buttons</label>
-        </div></details>
-        <button class="btn duel-only playtest" id="winBtn" title="Playtest: end this duel as a win" disabled>Win duel</button>
-        <button class="btn playtest" id="healBtn" title="Playtest: life back to full">Heal to full</button>
-        <button class="btn duel-only" id="menuBtn">Main menu</button>
-        <button class="btn duel-only" id="concedeBtn" disabled>Concede</button>
-        <button class="btn primary duel-only" id="newGameBtn" disabled>New duel</button>
-      </div>
-    </header>
+  <body data-screen="select" data-mood="title">
+    <div id="stage" class="stage" aria-hidden="true"><div class="env"><div class="st-art"></div><div class="st-art"></div></div><div class="st-shade"></div><canvas></canvas></div>
     <section id="select" class="select"></section>
-    <footer class="legal">Roguewalker is an unofficial fan project, free to play. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC. Card data and pictures: <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a>. Rules engine: <a href="https://github.com/Card-Forge/forge" target="_blank" rel="noopener">Forge</a>. <a href="https://github.com/benzodebug/mtgrogue" target="_blank" rel="noopener">Source code</a></footer>
     <section id="deckscreen" class="deckscreen"></section>
     <section id="runscreen" class="runscreen"></section>
     <main class="table">
       <div class="arena" id="arena" aria-hidden="true"><div class="env"></div><div class="fog"></div><div class="side-light"></div><canvas></canvas></div>
       <section class="board" id="board"></section>
     </main>
+    <div class="corner">
+      <button class="btn small duel-only playtest" id="winBtn" title="Playtest: end this duel as a win" disabled>Win duel</button>
+      <button class="btn small playtest" id="healBtn" title="Playtest: life back to full">Heal to full</button>
+      <button class="orb" id="pauseBtn" title="Menu (Esc)" aria-label="Menu"></button>
+    </div>
     <div class="preview" id="preview" aria-hidden="true"></div>
     <ol id="log" hidden></ol>
     <div id="modal" class="modal" hidden></div>
     <div id="fx" class="fx"></div>
+    <div id="pause" class="overlay" hidden>
+      <div class="frame pausebox" role="dialog" aria-modal="true" aria-label="Menu">
+        <div class="pm pm-menu">
+          <h2>Menu</h2>
+          <button class="btn big primary" data-pause="resume">Resume</button>
+          <button class="btn big" data-pause="options">Options</button>
+          <button class="btn big duel-only" id="newGameBtn" disabled>New duel</button>
+          <button class="btn big danger duel-only" id="concedeBtn" disabled>Concede the duel</button>
+          <button class="btn big danger run-only" id="abandonBtn">Abandon the run</button>
+          <button class="btn big" id="menuBtn">Main menu</button>
+        </div>
+        <div class="pm pm-options">
+          <h2>Options</h2>
+          <div class="opts">
+            <h3>Sound</h3>
+            <label class="opt"><span>Overall volume</span><input type="range" id="volume" min="0" max="100" step="5" aria-label="Overall volume" /></label>
+            <label class="opt"><span>Effects</span><input type="range" id="effectsVol" min="0" max="100" step="5" /></label>
+            <label class="opt"><span>Ambience</span><input type="range" id="ambientVol" min="0" max="100" step="5" /></label>
+            <label class="opt"><span>Play the plane's ambience</span><input type="checkbox" id="ambientOn" /></label>
+            <div class="opt"><span>All sound</span><button class="btn small" id="muteBtn">Mute</button></div>
+            <h3>Play</h3>
+            <label class="opt" title="How long the enemy's actions stay on screen"><span>Enemy speed</span>
+              <select id="speed"><option value="1.7">Slow</option><option value="1" selected>Normal</option><option value="0.45">Fast</option><option value="0">Instant</option></select></label>
+            <label class="opt" title="Pay mana costs automatically when you cast (turn off to tap lands yourself)"><span>Pay mana automatically</span><input type="checkbox" id="autoPay" checked /></label>
+            <label class="opt" title="Skip the moments where you can't do anything"><span>Smart stops</span><input type="checkbox" id="smartStops" checked /></label>
+            <h3>Picture</h3>
+            <label class="opt" title="Full, Reduced (nothing flies across the screen) or Off (the game plays the same)"><span>Motion</span>
+              <select id="motion"><option value="full">Full</option><option value="reduced">Reduced</option><option value="off">Off</option></select></label>
+            <label class="opt" title="The large picture of a card outside a duel: whenever you point at it, or only while you hold Ctrl"><span>Large cards</span>
+              <select id="zoom"><option value="auto">On hover</option><option value="ctrl">Hold Ctrl</option></select></label>
+            <div class="opt"><span>Full screen</span><button class="btn small" data-pause="fullscreen">Switch</button></div>
+            <label class="opt" title="Buttons for testing the game: win the duel, heal to full"><span>Playtest buttons</span><input type="checkbox" id="playtestOn" /></label>
+          </div>
+          <button class="btn big" data-pause="back">Back</button>
+        </div>
+        <div class="pm pm-credits">
+          <h2>Credits</h2>
+          <div class="credits">
+            <p>Roguewalker is an unofficial fan project, free to play. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p>
+            <p>Card data and pictures: <a href="https://scryfall.com" target="_blank" rel="noopener">Scryfall</a><br />Rules engine: <a href="https://github.com/Card-Forge/forge" target="_blank" rel="noopener">Forge</a><br />Icons: Lorc, Delapouite and others, <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a>, <a href="https://creativecommons.org/licenses/by/3.0/" target="_blank" rel="noopener">CC BY 3.0</a><br />Lettering: Almendra, Grenze Gotisch, Alegreya (SIL Open Font License)<br />Sounds: recordings from the public domain (CC0)</p>
+            <p><a href="https://github.com/benzodebug/mtgrogue" target="_blank" rel="noopener">Source code</a></p>
+          </div>
+          <button class="btn big" data-pause="back">Back</button>
+        </div>
+      </div>
+    </div>
+    <div id="dialog" class="overlay" hidden></div>
     <div id="line" class="line-note" role="status" hidden></div>
     <div id="toast" class="toast" role="status"></div>
+    <div id="tip" class="tip" role="tooltip" hidden></div>
+    <div id="curtain" aria-hidden="true"></div>
     <script type="module" src="/src/boot.ts"></script>
   </body>
 </html>

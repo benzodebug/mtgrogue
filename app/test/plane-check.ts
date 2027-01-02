@@ -31,7 +31,7 @@ const fail = (s: string) => { fails++; console.log("FAIL " + s); };
   }
   console.log(`  ${allRelics().length} relics, curses and signatures with a picture`);
 }
-for (let act = 1; act <= PLANES_PER_RUN; act++) if (planesOfAct(act).length < 2) fail(`act ${act} has no alternative`);
+for (let act = 1; act <= PLANES_PER_RUN; act++) if (planesOfAct(act).length < 3) fail(`act ${act} has ${planesOfAct(act).length} planes`);
 for (const p of PLANES) {
   const ids = new Set<string>();
   for (const e of enemiesOf(p)) {
@@ -117,7 +117,7 @@ for (const p of PLANES) {
 
 // ---- 2. seeded runs ---------------------------------------------------------------------------------------------
 const runs = Number(process.argv[2] ?? 200);
-const tally = { won: 0, lost: 0, events: new Map<string, number>(), choices: new Map<string, number>(), pend: new Map<string, number>(), elite: 0, bossOpt: new Map<string, number>() };
+const tally = { roads: new Map<string, number>(), found: new Map<string, number>(), won: 0, lost: 0, events: new Map<string, number>(), choices: new Map<string, number>(), pend: new Map<string, number>(), elite: 0, bossOpt: new Map<string, number>() };
 const inc = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
 let rr = 12345;
 const rand = () => ((rr = (rr * 1103515245 + 12345) >>> 0) / 4294967296);
@@ -241,12 +241,43 @@ function startCheck(tag: string, r: any, ch: any) {
 }
 
 const shopStat = { n: 0, gold: 0, afford: 0, cards: 0, price: 0, off: 0, did: new Map<string, number>(), relics: new Map<string, number>(), seen: new Set<string>(), byPlane: new Map<string, number[]>() };
-/** The plane's shop: a full, sound shelf, right before the boss. */
+/** The plane's map: every spot can be reached, leads on, and holds something real; what each way promises. */
+const mapStat = { n: 0, spots: 0, starts: 0, choices: [] as number[], shapes: new Set<string>(), kinds: new Map<string, number>(), duels: [] as number[], elites: [] as number[], bosses: new Map<string, number>(), noElite: 0, noShop: 0, treasure: 0 };
+function mapCheck(tag: string, r: any) {
+  const m = r.map, p = R.planeOf(r), rows = m.rows, last = rows.length - 1, t = `${tag} map of ${p.id}`;
+  mapStat.n++; mapStat.starts += rows[0].length; mapStat.shapes.add(JSON.stringify(rows.map((row: any) => row.map((s: any) => [s.lane, s.to, s.kind]))));
+  if (rows.length !== 7 || rows[last].length !== 1 || rows[last][0].kind !== "boss" || !p.bosses.some((b: any) => b.id === rows[last][0].enemyId)) fail(`${t}: the boss isn't at the end`);
+  const events = rows.flat().filter((s: any) => s.eventId).map((s: any) => s.eventId);
+  if (new Set(events).size !== events.length) fail(`${t}: an event twice`);
+  rows.forEach((row: any[], y: number) => {
+    if (y < last && row.length < 2) fail(`${t}: row ${y} has one spot`);
+    row.forEach((s, i) => {
+      mapStat.spots++; inc(mapStat.kinds, s.kind);
+      if (y < last && (!s.to.length || s.to.some((j: number) => !rows[y + 1][j]))) fail(`${t}: ${y}.${i} leads nowhere`);
+      if (y && !rows[y - 1].some((q: any) => q.to.includes(i))) fail(`${t}: no way to ${y}.${i}`);
+      for (const [k, q] of row.entries()) if (k > i && Math.min(...q.to) < Math.max(...s.to)) fail(`${t}: roads cross in row ${y}`);
+      if (["fight", "elite"].includes(s.kind) && enemyById(s.enemyId)?.tier !== (s.kind === "elite" ? "elite" : "common")) fail(`${t}: ${s.kind} with ${s.enemyId}`);
+      if (s.kind === "event" && !p.events.some((e: any) => e.id === s.eventId)) fail(`${t}: event ${s.eventId}`);
+      if ((y === 0 && s.kind !== "fight") || (y < 2 && s.kind === "elite") || (y === last - 1 && ["fight", "elite"].includes(s.kind))) fail(`${t}: ${s.kind} in row ${y}`);
+    });
+  });
+  const ways: any[][] = []; const go = (y: number, i: number, way: any[]) => { const s = rows[y][i], w = [...way, s]; if (y === last) ways.push(w); else for (const j of s.to) go(y + 1, j, w); };
+  rows[0].forEach((_: any, i: number) => go(0, i, []));
+  for (const w of ways) { const foes = w.filter((s) => s.enemyId); mapStat.duels.push(foes.length); if (foes.some((s, k) => k && foes[k - 1].enemyId === s.enemyId)) fail(`${t}: the same enemy twice running`); }
+  const elites = ways.map((w) => w.filter((s) => s.kind === "elite").length);
+  if (elites.some((n) => !n)) fail(`${t}: a way without an elite`);
+  if (Math.min(...elites) > 1) fail(`${t}: no way with a single elite`);
+  for (const n of elites) mapStat.elites[n] = (mapStat.elites[n] ?? 0) + 1;
+  inc(mapStat.bosses, rows[last][0].enemyId);
+  if (!rows[last - 1].some((s: any) => s.kind === "shop") || !rows[last - 1].some((s: any) => s.kind === "rest")) fail(`${t}: no shop or rest before the boss`);
+  if (rows.flat().some((s: any) => s.kind === "treasure")) mapStat.treasure++;
+}
+/** The plane's shop: a full, sound shelf. */
 function shopCheck(tag: string, r: any, h: any) {
   const p = R.planeOf(r);
-  if (p.steps[r.step] !== "shop" || p.steps[r.step + 1] !== "boss" || p.steps[r.step - 1] !== "event") fail(`${tag}: shop at step ${r.step}`);
-  if (shopStat.seen.has(tag + p.id)) return; // back from a pack or a sale
-  shopStat.seen.add(tag + p.id);
+  if (r.node.kind !== "shop" || !["shop", "mystery"].includes(r.map.rows[r.step][r.map.at[r.step]].kind)) fail(`${tag}: shop at step ${r.step}`);
+  if (shopStat.seen.has(tag + p.id + r.step)) return; // back from a pack or a sale
+  shopStat.seen.add(tag + p.id + r.step);
   shopStat.byPlane.set(p.name, [...(shopStat.byPlane.get(p.name) ?? []), r.gold]);
   if (h.cards.length !== R.SHOP.cards || new Set(h.cards.map((c: any) => c.name)).size !== h.cards.length) fail(`${tag}: shop cards ${h.cards.map((c: any) => c.name)}`);
   const id = RW.identityOf(R.deckOf(r));
@@ -350,11 +381,11 @@ for (let i = 0; i < runs; i++) {
         const keep = JSON.stringify([r.collection, r.deck, r.relics, r.curses, r.gold, r.life, r.maxLife]), no = r.planeNo;
         if (h.destinations.some((id: string) => r.visited.includes(id))) fail(`${tag}: offered a plane already visited`);
         if (r.life !== r.maxLife) fail(`${tag}: left the plane at ${r.life}/${r.maxLife} life`);
-        if (h.destinations.length < 2 || h.destinations.some((id: string) => PLANES.find((p) => p.id === id)!.act !== r.planeNo + 2)) fail(`${tag}: after act ${r.planeNo + 1} it offers ${h.destinations}`);
+        if (h.destinations.length !== 2 || h.destinations.join() !== R.nextPlanes(r).join() || h.destinations.some((id: string) => PLANES.find((p) => p.id === id)!.act !== r.planeNo + 2)) fail(`${tag}: after act ${r.planeNo + 1} it offers ${h.destinations}`);
         R.choosePlane(r, pick(h.destinations));
         if (JSON.stringify([r.collection, r.deck, r.relics, r.curses, r.gold, r.life, r.maxLife]) !== keep) fail(`${tag}: something was lost between planes`);
         if (!R.deckSizeOk(r) && r.queue[0]?.kind !== "deck") fail(`${tag}: a deck of ${total(R.deckOf(r))} and no deck step in act ${r.planeNo + 1}`);
-        if (r.planeNo !== no + 1 || r.step !== 0 || r.trail.length || !r.fight) fail(`${tag}: the next plane didn't start`);
+        if (r.planeNo !== no + 1 || r.step !== 0 || r.trail.length || r.node.kind !== "roads") fail(`${tag}: the next plane didn't start`);
       }
       // nothing leaves the collection except a pick that sells/removes/trades it
       if (h.kind !== "pickCollection") for (const [n, k] of before) if ((R.collectionOf(r).get(n) ?? 0) < k) fail(`${tag}: ${n} left the collection after ${h.kind}`);
@@ -375,15 +406,36 @@ for (let i = 0; i < runs; i++) {
       continue;
     }
     if (r.node.kind === "choice" && !r.node.done) { R.chooseRoute(r, rand() < 0.5); continue; }
+    const can = R.mapChoices(r);
+    if (can.length) {
+      if (!r.step) mapCheck(tag, r);
+      const row = r.map!.rows[r.step], seenBefore = (i: number) => (row[i].eventId ? tally.events.get(row[i].eventId!) ?? 0 : row[i].kind === "mystery" ? 3 : Infinity), life = r.life, gold = r.gold, had = r.relics.length;
+      const i = rand() < 0.6 ? [...can].sort((a, b) => seenBefore(a) - seenBefore(b))[0] : pick(can), s = row[i];
+      mapStat.choices.push(can.length); inc(tally.roads, s.kind);
+      R.chooseSpot(r, row.length); // not a spot
+      const far = row.findIndex((_, j) => !can.includes(j)); if (far >= 0) R.chooseSpot(r, far); // no road leads there
+      if (r.node.kind !== "roads") fail(`${tag}: went where no road leads`);
+      R.chooseSpot(r, i);
+      if (s.found) inc(tally.found, s.found);
+      const kind = s.found ?? s.kind;
+      if (r.node.kind === "roads") fail(`${tag}: still at the map after ${s.kind}`);
+      if (kind === "rest" && r.life !== Math.min(r.maxLife, life + R.REST)) fail(`${tag}: a rest from ${life} to ${r.life}`);
+      if (kind === "treasure" && (r.gold < gold + R.TREASURE[0] * 0.7 || (r.relics.length !== had + 1 && r.queue[1]?.kind !== "pack"))) fail(`${tag}: treasure gave ${r.gold - gold} gold, ${r.relics.length - had} relics`);
+      if ((kind === "elite") !== !!(r as any).fight?.elite || (kind === "fight") !== ((r as any).fight?.elite === false)) fail(`${tag}: ${kind} led to ${JSON.stringify(r.fight)}`);
+      continue;
+    }
     if (r.node.kind === "event" && !r.node.done) {
       const ev = R.eventOf(r)!;
       inc(tally.events, ev.id);
       const open = R.eventChoices(r).filter((c) => !c.blocked);
       if (!open.length) { fail(`${tag}: event ${ev.id} has no open choice`); break; }
-      const c = pick(open);
+      const met0 = (x: any) => tally.choices.get(`${ev.id}.${x.id}`) ?? 0, c = rand() < 0.5 ? pick(open) : [...open].sort((a, b) => met0(a) - met0(b))[0]; // often the rarest, so that every choice is tried
       inc(tally.choices, `${ev.id}.${c.id}`);
       if (ev.slots.length) { if (lately.includes(ev.id)) fail(`${tag}: event ${ev.id} again after ${lately.length - lately.indexOf(ev.id)} events`); lately = [...lately, ev.id].slice(-8); }
       R.chooseEvent(r, c.id);
+      const told = c.detail.match(/^Fight .*\((\S+) life\)/)?.[1];
+      const met = (r as any).fight, has = met && R.enemyLife(enemyById(met.enemyId)!, met.lifeDelta);
+      if (/LIFE/.test(c.detail) || (told && has !== Number(told))) fail(`${tag}: event ${ev.id}.${c.id} says "${c.detail}", the enemy has ${has}`);
       if (!r.node.done && r.node.eventId === ev.id) fail(`${tag}: event ${ev.id}.${c.id} didn't finish`);
       continue;
     }
@@ -401,12 +453,17 @@ for (let i = 0; i < runs; i++) {
 for (const [id, s] of sstat) console.log(`  start, ${id.padEnd(8)} own colour ${(s.own / s.runs).toFixed(1)} cards, creatures ${(s.creatures / s.runs).toFixed(1)} (${(s.cheap / s.runs).toFixed(1)} cost 3 or less) | deck: ${(s.deckCreatures / s.runs).toFixed(1)} creatures, average power ${(s.power / s.runs / 18).toFixed(2)}`);
 if (seenPools.size !== runs) fail(`only ${seenPools.size} different starts in ${runs} runs`);
 console.log(`\n${runs} runs: ${tally.won} won, ${tally.lost} lost; elite fights ${tally.elite}`);
+console.log("spots taken:", Object.fromEntries(tally.roads), "| unknown ones were:", Object.fromEntries(tally.found));
+{ const avg = (xs: number[]) => (xs.reduce((a, b) => a + b, 0) / xs.length).toFixed(1), d = mapStat.duels;
+  console.log(`maps: ${mapStat.n}, ${mapStat.shapes.size} different; ${(mapStat.spots / mapStat.n).toFixed(1)} spots, ${(mapStat.starts / mapStat.n).toFixed(1)} starts, ${avg(mapStat.choices)} choices a step (${Math.round((100 * mapStat.choices.filter((n) => n > 1).length) / mapStat.choices.length)}% with more than one); duels with the boss ${Math.min(...d)}-${Math.max(...d)}, ${avg(d)} on average; treasure on ${Math.round((100 * mapStat.treasure) / mapStat.n)}%; elites on a way ${mapStat.elites.map((n, k) => (n ? `${k}: ${Math.round((100 * n) / mapStat.elites.reduce((a, b) => a + (b ?? 0), 0))}%` : "")).filter(Boolean).join(", ")}`, Object.fromEntries(mapStat.kinds), Object.fromEntries(mapStat.bosses));
+  for (const p of PLANES) if (p.bosses.length < 2 || p.bosses.some((b: any) => !mapStat.bosses.has(b.id))) fail(`${p.id}: a boss never met, or only one`);
+  if (mapStat.shapes.size < mapStat.n * 0.99) fail("maps repeat"); }
 console.log("events met:", Object.fromEntries(tally.events));
 console.log("choices taken:", Object.fromEntries(tally.choices));
 for (const p of PLANES) {
   const never = p.events.flatMap((ev) => ev.choices.map((c) => `${ev.id}.${c.id}`)).filter((k) => !tally.choices.has(k));
   console.log(`${p.name}: event choices never taken: ${never.join(", ") || "none"}`);
-  if (runs >= 200) for (const ev of p.events) if (!tally.events.has(ev.id)) fail(`${ev.id} never came up`);
+  if (runs >= 300) for (const ev of p.events) if (!tally.events.has(ev.id)) fail(`${ev.id} never came up`);
 }
 console.log(`shop: ${shopStat.n} visits, ${(shopStat.gold / shopStat.n).toFixed(0)} gold on arrival; cards cost ${(shopStat.price / shopStat.cards).toFixed(0)} on average, ${Math.round((100 * shopStat.afford) / shopStat.cards)}% affordable, ${Math.round((100 * shopStat.off) / shopStat.cards)}% off-colour or colourless`, Object.fromEntries(shopStat.did), Object.fromEntries(shopStat.relics));
 for (const [n, g] of shopStat.byPlane) console.log(`  gold on arrival at the shop, ${n}: ${(g.reduce((a, b) => a + b, 0) / g.length).toFixed(0)} on average (${Math.min(...g)}-${Math.max(...g)})`);

@@ -2,7 +2,8 @@
 
 Every take is a few recordings layered together, put in the same small room (a short reverb) and levelled.
 Writes public/sounds/<name>-<n>.mp3 and src/data/sounds.json (how many takes each sound has).
-Run (needs numpy and an ffmpeg):  python scripts/build-sounds.py <path to ffmpeg.exe>
+Run (needs numpy and an ffmpeg):  python scripts/build-sounds.py <path to ffmpeg.exe> [name ...]
+Names (attack, cast.R, ambient-innistrad) build only those sounds; without any, everything is built.
 To change a sound, edit RECIPES: a layer is (file, dB, options); options: at (delay, s), start / len (trim, s),
 rate (speed and pitch), lp / hp (low / high pass, Hz), fade (fade-out, s).
 """
@@ -16,6 +17,7 @@ OUT = os.path.join(HERE, '..', 'public', 'sounds')
 MANIFEST = os.path.join(HERE, '..', 'src', 'data', 'sounds.json')
 SR = 44100
 FF = sys.argv[1] if len(sys.argv) > 1 else 'ffmpeg'
+ONLY = set(sys.argv[2:])
 
 THUD = [f'punch_medium_{i}.wav' for i in range(5)]
 HEAVY = [f'punch_heavy_{i}.wav' for i in range(5)]
@@ -29,8 +31,9 @@ RECIPES = {
     'land': (-5, -22, .6, [
         [(f'card-place-{c}.ogg', 0, dict(lp=6000)), (THUD[t], -3, dict(at=.02, rate=.8, lp=900)), (r, -13, dict(at=.05, lp=3500))]
         for c, t, r in ((1, 0, 'stones_01.ogg'), (2, 1, 'rock_falling_08.ogg'), (4, 3, 'stones_04.ogg'))]),
-    'summon': (-4, -19, .9, [
-        [(f'card-place-{c}.ogg', -2, dict(lp=6000)), (HEAVY[t], 0, dict(at=.03, rate=.85, lp=1400)), (k, -8, dict(at=.02, lp=3000))]
+    # quieter than the blows of a fight: it is heard far more often
+    'summon': (-7, -19, .9, [
+        [(f'card-place-{c}.ogg', -2, dict(lp=6000)), (HEAVY[t], -3, dict(at=.03, rate=.95, lp=2400, hp=90)), (k, -4, dict(at=.02, lp=4500))]
         for c, t, k in ((3, 0, 'cloth-heavy.wav'), (4, 2, 'cloth.wav'), (2, 4, 'cloth1.ogg'))]),
     # casting: a card pushed forward, then the breath of its colour's magic
     'cast': (-6, -18, 1.0, [[(f'card-shove-{n}.ogg', 0, dict(lp=6000)), ('ghostbreath.flac', -4, dict(at=.08, start=.9, len=1.2, lp=3000, fade=.7))] for n in (1, 2)]),
@@ -40,17 +43,23 @@ RECIPES = {
     'cast.R': (-6, -19, .8, [[(f'card-shove-{n}.ogg', -2, dict(lp=6000)), (f, 0, dict(at=.05, lp=4500, fade=.5))] for n, f in ((1, 'spell_fire_03.ogg'), (2, 'spell_fire_04.ogg'))]),
     'cast.G': (-6, -18, .9, [[(f'card-shove-{n}.ogg', -2, dict(lp=6000)), ('bookFlip1.ogg', -7, dict(at=.0, rate=.7, lp=4000)), (f, -3, dict(at=.05, start=.2, lp=3500, fade=.6))] for n, f in ((1, 'plant_1.wav'), (2, 'plant_3.wav'))]),
     # combat
-    'attack': (-5, -20, .7, [
-        [(f, 0, dict(start=s, rate=.8, lp=4200)), (c, -5, dict(at=.04, rate=.8, lp=2500))]
-        for f, s, c in (('knifeSlice.ogg', .05, 'cloth-heavy.wav'), ('knifeSlice2.ogg', .1, 'cloth.wav'), ('blade_02.ogg', 0, 'cloth1.ogg'))]),
+    # a body lunging: the air it moves, and a heavy swing under it. fx.ts lands the blow 110 ms after this starts, so
+    # it has to peak before that
+    'attack': (-5, -22, .5, [
+        [(w, 0, dict(start=s, rate=r, lp=5000)), (k, -7, dict(at=a, rate=.9, lp=1500))]
+        for w, s, r, k, a in (
+            ('whoosh_427823.mp3', .12, .9, 'stick_swing_485271.mp3', .02),
+            ('whoosh_60007.mp3', 0, .85, 'stick_swing_485278.mp3', 0),
+            ('whoosh_60026.mp3', 0, .9, 'stick_swing_485279.mp3', .01))]),
     'block': (-5, -19, .8, [
         [(f'sword_clash.{n}.ogg', -4, dict(start=s, rate=.85, lp=5500)), (THUD[t], 0, dict(rate=.9, lp=1500))]
         for n, s, t in ((3, .08, 0), (6, .2, 2), (8, .13, 4))]),
-    'damage': (-4, -22, .6, [
-        [(HEAVY[t], 0, dict(lp=2500)), (THUD[u], -6, dict(at=.015)), (x, -13, dict(at=.01, lp=3500))]
+    'damage': (-3, -22, .6, [
+        [(HEAVY[t], 0, dict(lp=3200)), (THUD[u], -6, dict(at=.015)), (x, -13, dict(at=.01, lp=3500))]
         for t, u, x in ((0, 1, 'slam_05.ogg'), (1, 3, 'slam_01.ogg'), (3, 2, 'slam_05.ogg'))]),
+    # (the breaking stone carries this one: small speakers don't play the thud)
     'destroy': (-3, -17, 1.2, [
-        [(HEAVY[t], 0, dict(rate=.75, lp=1500)), (r, -5, dict(at=.03, rate=.85, lp=4500)), (f, -10, dict(at=.15, rate=.8, lp=2500, fade=.6))]
+        [(HEAVY[t], -3, dict(rate=.85, lp=2200, hp=70)), (r, -1, dict(at=.03, rate=.9, lp=5500)), (f, -10, dict(at=.15, rate=.8, lp=2500, fade=.6))]
         for t, r, f in ((0, 'rock_breaking_01.ogg', 'spell_fire_03.ogg'), (2, 'rock_breaking_02.ogg', 'spell_fire_01.ogg'), (4, 'rock_breaking_03.ogg', 'spell_fire_04.ogg'))]),
     'counter': (-5, -17, 1.2, [
         [(f, 0, dict(start=s, lp=4500, fade=.5)), (THUD[t], -6, dict(at=.12, rate=.8, lp=900))]
@@ -63,9 +72,9 @@ RECIPES = {
     'rare': (-6, -15, 1.6, [[('card-place-3.ogg', 0, dict(start=.2, lp=6000)), ('heal_6.wav', -3, dict(at=.05, start=.3, lp=5500, fade=.8))]]),
     'mythic': (-3, -13, 2.2, [[('card-place-3.ogg', 0, dict(start=.2, lp=6000)), ('low_boom_0.wav', -1, dict(at=.05, hp=45)), ('heal_1.wav', -3, dict(at=.1, start=.3, lp=5500, fade=1.0))]]),
     'relic': (-5, -15, 1.6, [[('metalLatch.ogg', -4, dict(rate=.8, lp=5000)), ('dropLeather.ogg', -2, dict(at=.02)), ('heal_13.wav', -3, dict(at=.15, start=.2, lp=4500, fade=.8))]]),
-    'bossRelic': (-3, -12, 2.4, [[('low_boom_0.wav', 0, dict(hp=45)), ('earth_1.wav', -3, dict(at=.05, start=.1, lp=2500, fade=.8)), ('gong_01.ogg', -11, dict(at=.25, rate=.45, lp=1500))]]),
+    'bossRelic': (-3, -12, 2.4, [[('low_boom_0.wav', -4, dict(hp=60)), ('earth_1.wav', -1, dict(at=.05, start=.1, lp=4500, fade=.8)), ('gong_01.ogg', -6, dict(at=.25, rate=.55, lp=3200))]]),
     'victory': (-4, -13, 2.4, [[('low_boom_1.wav', -2, dict(hp=45)), ('gong_01.ogg', -8, dict(at=.05, rate=.5, lp=1800)), ('heal_6.wav', -3, dict(at=.35, start=.1, lp=5000, fade=1.0))]]),
-    'defeat': (-4, -12, 2.8, [[('low_boom_0.wav', 0, dict(hp=40, rate=.85)), ('gong_02.ogg', -9, dict(at=.1, rate=.5, lp=900)), ('ghostbreath.flac', -5, dict(at=.4, start=.9, len=1.5, rate=.7, lp=1600, fade=1.2))]]),
+    'defeat': (-4, -12, 2.8, [[('low_boom_0.wav', -5, dict(hp=60, rate=.9)), ('gong_02.ogg', -2, dict(at=.1, rate=.55, lp=2600)), ('ghostbreath.flac', -3, dict(at=.4, start=.9, len=1.5, rate=.75, lp=3200, fade=1.2))]]),
 }
 # ambience: (level dB, loop seconds, crossfade seconds, layers)
 AMBIENT = {
@@ -170,11 +179,15 @@ def build_ambient(name):
 
 if __name__ == '__main__':
     os.makedirs(OUT, exist_ok=True)
-    names = {l[0] for r in RECIPES.values() for t in r[3] for l in t} | {l[0] for a in AMBIENT.values() for l in a[3]}
+    recipes = {n: r for n, r in RECIPES.items() if not ONLY or n in ONLY}
+    ambient = {n: a for n, a in AMBIENT.items() if not ONLY or 'ambient-' + n in ONLY}
+    unknown = ONLY - set(recipes) - {'ambient-' + n for n in ambient}
+    if unknown: raise SystemExit(f'no such sound: {sorted(unknown)}')
+    names = {l[0] for r in recipes.values() for t in r[3] for l in t} | {l[0] for a in ambient.values() for l in a[3]}
     with ThreadPoolExecutor(4) as ex:
         list(ex.map(load, sorted(names)))
-        jobs = [(n, i, lv, w, sec, t) for n, (lv, w, sec, takes) in RECIPES.items() for i, t in enumerate(takes)]
+        jobs = [(n, i, lv, w, sec, t) for n, (lv, w, sec, takes) in recipes.items() for i, t in enumerate(takes)]
         for line in ex.map(build_take, jobs): print(line)
-        for line in ex.map(build_ambient, AMBIENT): print(line)
+        for line in ex.map(build_ambient, ambient): print(line)
     with open(MANIFEST, 'w', encoding='utf-8') as f:
         json.dump({n: len(r[3]) for n, r in RECIPES.items()}, f, indent=2)

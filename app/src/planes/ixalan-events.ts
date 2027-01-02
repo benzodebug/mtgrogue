@@ -46,7 +46,7 @@ export const IXALAN_EVENTS: GameEvent[] = [
     text: "The captain cheats at cards, and so do the first mate, the cook, and the parrot. They've been playing honestly with each other for years this way.",
     choices: [
       { id: "play", label: "Join the game", detail: "Stake 25 gold. Even odds: win 55 gold, or lose the stake.", blocked: needGold(25), run: (c) => { if (evenOdds(c)) { c.gainGold(55); return "You win with five aces. The table is impressed: they had only four. 55 gold."; } c.gainGold(-25); return "The parrot had the winning hand. It bites your coin to check it."; } },
-      { id: "fight", label: "Say out loud that they cheat", detail: "Fight The Brazen Coalition (24 life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.", run: (c) => { c.fight("brazen_coalition", { gold: [30, 30], curated: "rare" }, -4); return "The room goes quiet. Then all the chairs scrape at once."; } },
+      { id: "fight", label: "Say out loud that they cheat", detail: "Fight The Brazen Coalition (LIFE life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.", foe: { id: "brazen_coalition", life: -4 }, run: (c) => { c.fight("brazen_coalition", { gold: [30, 30], curated: "rare" }, -4); return "The room goes quiet. Then all the chairs scrape at once."; } },
       { id: "cook", label: "Help the cook", detail: "Heal 6.", run: (c) => { c.heal(6); return "Stew of the day is stew of the week. It improves every evening, he says, and he's right."; } },
     ],
   },

@@ -3,7 +3,7 @@
 import { imageByName, artCrop, relicPic, onImagesUpdate, preloadCards } from "./cardimg.ts";
 import { explainKeyword } from "./vendor/keywords.js";
 import type { CardView, GameViewDto, Prompt, PromptOutput, TargetRef, AvailableAction, StepKind } from "@manabrew/protocol";
-import { Duel, isVisible, promptIdOf, type LogEntry } from "./duel.ts";
+import { Duel, isVisible, promptIdOf, turnNo, type LogEntry } from "./duel.ts";
 import { WHITE_TEST_DECK } from "./decks.ts";
 import { CHARACTERS, startingCards, type Character } from "./characters.ts";
 import { relicByName, relicRarity, relicTone, startingLifeOf, type Loadout } from "./relics.ts";
@@ -15,13 +15,19 @@ import { Arena } from "./atmosphere.ts";
 import { total, cardInfo, setOf } from "./cards.ts";
 import {
   run, newRun, endRun, healRun, finishFight, duelSetup, fightEnemy, collectionOf, deckOf, setDeck, suggestedDeck, ackDeck,
-  deckSizeOk, settle, minDeckOf, filledDeck, BASE_LIFE, setRun, planeOf, nextPlanes,
+  deckSizeOk, settle, save, minDeckOf, filledDeck, BASE_LIFE, setRun, planeOf, nextPlanes,
 } from "./run.ts";
-import { RunScreen, planeImages } from "./runscreen.ts";
+import { RunScreen, planeImages, worldsHtml } from "./runscreen.ts";
+import { icon, type Icon } from "./icons.ts";
+import { setStage, cut } from "./stage.ts";
+import { ask, asking, moveFocus, trapTab } from "./dialog.ts";
+import { LEVELS, MAX_LEVEL } from "./challenge.ts";
+import { daily, openLevel, record, sleeve, sleeveArt } from "./chronicle.ts";
+import { chronicleHtml, chronicleClick, dailyHtml } from "./chroniclescreen.ts";
 import { tokenFace, tokenName } from "./tokens.ts";
-import { PLANES, planesOfAct, planeById, type Enemy } from "./planes/index.ts";
+import { PLANES, offeredPlanes, planeById, type Enemy } from "./planes/index.ts";
 import { diffEvents, keywordBadges, trackShields, grantedAbilities, type GameEvent } from "./events.ts";
-import { sfx, soundState, setVolume, setMuted, setAmbientOn, playAmbient } from "./sound.ts";
+import { sfx, soundState, setVolume, setMuted, setAmbientOn, setPart, playAmbient } from "./sound.ts";
 import { motion, setMotion, type Motion } from "./motion.ts";
 import { playtest, setPlaytest } from "./playtest.ts";
 import { nextTap } from "./autopay.ts";
@@ -104,10 +110,15 @@ const ui = {
   scryDrag: null as string | null,
   character: null as Character | null,
   picked: "ajani",
-  /** The plane the next run starts on (remembered). */
+  /** The plane the next run starts on. */
   /** After "Begin run": the screen that asks for the first plane is open. */
   choosingPlane: false,
-  startPlane: planesOfAct(1).find((x) => x.id === localStorage.getItem("rw.startPlane"))?.id ?? planesOfAct(1)[0].id,
+  /** The title is showing (else the characters). */
+  title: true,
+  /** The challenge level of the next run, and the open page of the chronicle (null: closed). */
+  level: 0,
+  chronicle: null as null | "runs" | "feats" | "daily",
+  startPlane: firstPlanes()[0].id,
   duelsStarted: 0,
   payKey: "", // auto-pay: the cost being paid, and how often Forge has asked for it
   payTries: 0,
@@ -123,28 +134,76 @@ const lifeAction = (input: any): { id: string; amount: number } | null => input.
 const manaIcons = (colors: string) => [...colors].map((c) => `<img class="ms" src="${import.meta.env.BASE_URL}mana/${c}.svg" alt="">`).join("");
 /** A text that takes the room of the longest one in its place, so the character panel has one size for everybody. */
 const sameRoom = (text: string, all: string[]) => `<span class="same"><span>${esc(text)}</span>${[...new Set(all)].map((t) => `<i data-t="${esc(t)}"></i>`).join("")}</span>`;
+/** The two planes the next run can begin on: drawn when the last run began and kept until the next one does, so a reload draws nothing new.
+ *  (At a table with a friend the table's code draws them, the same for both.) */
+function firstPlanes() {
+  let key = localStorage.getItem("rw.startOffer");
+  if (!key) localStorage.setItem("rw.startOffer", key = String(Math.random()).slice(2));
+  return offeredPlanes(1, key);
+}
 /** After the character: where the run begins (user, 2026-12-30). A click on a plane starts it. */
 function planeChoice(ch: Character) {
-  const planes = planesOfAct(1).map((x) => {
-    const a = artCrop(x.art.name, x.art.set);
-    const mine = coop?.me.plane === x.id, theirs = coop?.friend?.plane === x.id;
-    return `<button class="boss-opt ${mine ? "mine" : ""} ${theirs ? "theirs" : ""}" data-do="startPlane" data-id="${x.id}">${coop && (mine || theirs) ? `<em class="votes">${mine ? "Your choice" : ""}${mine && theirs ? " · " : ""}${theirs ? "Your friend's choice" : ""}</em>` : ""}${a ? `<img src="${esc(a)}" alt="">` : ""}<b>${esc(x.name)}</b><p>${esc(x.description)}</p><small>${esc(x.modifier.text)}</small></button>`;
-  }).join("");
-  const art = artCrop(ch.portrait.name, ch.portrait.set);
-  return `<div class="first-plane"><div class="fp-who">${art ? `<img src="${esc(art)}" alt="">` : ""}<span>${esc(ch.name)}</span></div>
-    <h1>Where do you begin?</h1><p class="fp-text">${coop ? "Choose the first of your three planes together: the run begins when you both pick the same one." : "Choose the first of your three planes. One of your packs comes from there."}</p>
-    <div class="boss-opts plane-opts">${planes}</div>
-    <button class="btn big" data-do="backToSelect">Back</button></div>`;
+  const planes = coop ? offeredPlanes(1, coop.code) : firstPlanes(), art = artCrop(ch.portrait.name, ch.portrait.set);
+  return `<div class="first-plane scene">
+    <header class="scene-head"><button class="orb back" data-do="backToSelect" title="Back (Esc)">${icon("back")}</button><div class="fp-who">${art ? `<img src="${esc(art)}" alt="">` : ""}<div><h1>Where do you begin?</h1><p class="fp-text">${coop ? "Choose together: the run begins when you both pick the same plane." : `${esc(ch.name)} walks three planes. This is the first, and one of your packs comes from there.`}</p></div></div></header>
+    ${worldsHtml(planes, 'data-do="startPlane"', (id) => ({ mine: coop?.me.plane === id, theirs: coop?.friend?.plane === id, whose: "Your friend's choice" }))}
+    ${coop ? "" : levelPicker(ch)}</div>`;
 }
+/** The challenge level of the run: those this character has opened; the rest say how to get there. */
+function levelPicker(ch: Character) {
+  const top = openLevel(ch.id);
+  ui.level = Math.min(ui.level, top);
+  const chips = LEVELS.map((l, i) => `<button class="lvl ${i === ui.level ? "on" : ""}" data-do="level" data-id="${i}" ${i > top ? "disabled" : ""} title="${esc(i > top ? `Win a run with ${ch.name} at level ${i - 1} to open this` : `${l.name}: ${l.text}`)}">${i > top ? icon("lock") : i}</button>`).join("");
+  return `<div class="levels"><span class="tag">Challenge level</span><div class="lvl-row">${chips}</div>
+    <p><b>${esc(LEVELS[ui.level].name)}.</b> ${ui.level > 1 ? esc(LEVELS.slice(1, ui.level + 1).map((l) => l.text).join(" ")) : esc(LEVELS[ui.level].text)}${ui.level === top && top < MAX_LEVEL && ui.level ? ` Win to open level ${top + 1}.` : ""}</p></div>`;
+}
+/** The title: a world behind it, and everything there is to do. */
+function titleHtml() {
+  const open = run() && !run()!.result ? run()! : null, who = (id?: string) => CHARACTERS.find((c) => c.id === id)?.name ?? "";
+  const item = (attrs: string, text: string, sub = "", cls = "") => `<button class="tm ${cls}" ${attrs}><b>${esc(text)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</button>`;
+  const together = (["host", "guest"] as const).map((role) => {
+    const k = keptRun(role);
+    return k && !k.saved.run.result ? item(`data-do="coopContinue" data-id="${role}"`, "Continue together", `${[k.saved.run, k.saved.friend].flatMap((r) => who(r?.charId) || []).join(" & ")} on ${planeOf(k.saved.run).name}`) : "";
+  }).join("");
+  const ready = duel.timings.engineReadyMs != null;
+  return `<div class="title scene">
+    <div class="logo"><h1>Roguewalker</h1><i class="flourish"></i><p>Three planes stand between you and the end</p></div>
+    <nav class="tmenu">${open ? item('data-do="continueRun"', "Continue", `${who(open.charId)} on ${planeOf(open).name}, ${open.life} life`, "first") : ""}${together}
+      ${item('data-do="heroes"', "New run", "", open ? "" : "first")}${item('data-do="coopHost"', "Play with a friend")}${item('data-do="chronicle" data-id="daily"', "Daily run")}${item('data-do="chronicle" data-id="runs"', "Chronicle")}${item('data-pause="options"', "Options")}${item('data-pause="credits"', "Credits")}</nav>
+    <p class="title-state">${ui.bootError ? esc(ui.bootError) : ready ? "" : "The rules engine is waking up…"}</p>
+    <p class="legal">Unofficial fan project, free to play. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.</p></div>`;
+}
+/** The title's worlds: one after another, as long as it is open. */
+let titleWorld = Math.floor(Math.random() * PLANES.length);
+function titleStage() {
+  const open = run() && !run()!.result ? planeOf(run()!) : PLANES[titleWorld % PLANES.length];
+  setStage(artCrop(open.art.name, open.art.set), "title");
+}
+setInterval(() => { if (ui.screen === "select" && ui.title && !ui.chronicle && !coop && !document.hidden && motion() === "full") { titleWorld++; const p = PLANES[titleWorld % PLANES.length]; setStage(artCrop(p.art.name, p.art.set), "title"); } }, 16000);
+
+/** The scene last shown before a run: a new one comes out of the dark and its parts glide in. */
+let lastScene = "";
 function renderSelect() {
-  const el = $("#select");
-  if (coop ? coop.choosingPlane : ui.choosingPlane) { el.innerHTML = planeChoice(CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0]); return; }
-  const ch = CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0];
+  const el = $("#select"), ch = CHARACTERS.find((c) => c.id === ui.picked) ?? CHARACTERS[0], art = artCrop(ch.portrait.name, ch.portrait.set);
+  const scene = ui.chronicle && !coop ? "chronicle-" + ui.chronicle : (coop ? coop.choosingPlane : ui.choosingPlane) ? "worlds" : ui.title && !coop ? "title" : "heroes";
+  const fresh = scene !== lastScene && ui.screen === "select", focus = document.activeElement?.closest?.("#select [data-do]") as HTMLElement | null, at = focus ? `[data-do="${focus.dataset.do}"]${focus.dataset.id ? `[data-id="${focus.dataset.id}"]` : ""}` : "";
+  if (fresh) { lastScene = scene; cut(); }
+  el.classList.toggle("enter", fresh);
+  el.dataset.scene = scene;
+  const old = el.querySelector(".scroll")?.scrollTop ?? 0;
+  el.innerHTML = scene === "title" ? titleHtml() : scene === "worlds" ? planeChoice(ch) : scene === "heroes" ? heroesHtml(ch) : ui.chronicle === "daily" ? dailyHtml(duel.timings.engineReadyMs != null) : chronicleHtml(ui.chronicle as "runs" | "feats");
+  if (!fresh) { const s = el.querySelector(".scroll"); if (s) s.scrollTop = old; if (at) el.querySelector<HTMLElement>(at)?.focus({ focusVisible: false } as FocusOptions); }
+  if (ui.screen !== "select") return;
+  if (scene === "title") titleStage(); else if (scene === "heroes") setStage(art, "hero"); else if (scene === "worlds") setStage(art, "dark");
+  else { const d = daily(); setStage(scene === "chronicle-daily" ? artCrop(d.plane.art.name, d.plane.art.set) : artCrop(PLANES[0].art.name, PLANES[0].art.set), "dark"); }
+}
+/** The characters: the chosen one fills the screen, the others stand in a row below. */
+function heroesHtml(ch: Character) {
   const slots = CHARACTERS.filter((c) => !c.retired).map((c) => {
     const art = artCrop(c.portrait.name, c.portrait.set);
-    return `<button class="slot ${c.id === ch.id ? "on" : ""} ${c.playable ? "" : "locked"} c-${c.color}" data-do="pick" data-id="${c.id}" ${c.playable ? "" : "disabled"}>
-      <span class="ring">${art ? `<img src="${esc(art)}" alt="">` : `<i>${MANA_GLYPH[c.color[0]]}</i>`}${c.playable ? "" : `<b class="lock">🔒</b>`}</span>
-      <span class="nm">${esc(c.name)}</span><span class="col" title="${esc(c.colorName)}">${manaIcons(c.color)}</span>
+    return `<button class="slot ${c.id === ch.id ? "on" : ""} ${c.playable ? "" : "locked"} c-${c.color}" data-do="pick" data-id="${c.id}" ${c.playable ? "" : "disabled"} aria-label="${esc(c.name)}, ${esc(c.colorName)}">
+      <span class="ring">${art ? `<img src="${esc(art)}" alt="">` : ""}${c.playable ? "" : `<b class="lock">${icon("lock")}</b>`}</span>
+      <span class="nm">${esc(c.name.replace(" and ", " & "))}</span><span class="col">${manaIcons(c.color)}</span>
     </button>`;
   }).join("");
   const art = artCrop(ch.portrait.name, ch.portrait.set);
@@ -155,17 +214,11 @@ function renderSelect() {
     const url = imageByName(name);
     return `<div class="sig-card" data-name="${esc(name)}">${url ? `<img src="${esc(url)}" alt="${esc(name)}">` : `<span>${esc(name)}</span>`}<b>${n}×</b></div>`;
   }).join("");
-  const ready = duel.timings.engineReadyMs != null;
-  const openRun = run() && !run()!.result ? run()! : null;
-  const together = (["host", "guest"] as const).map((role) => {
-    const k = coop ? null : keptRun(role), names = [k?.saved.run, k?.saved.friend].flatMap((r) => CHARACTERS.find((c) => c.id === r?.charId)?.name ?? []);
-    return k && !k.saved.run.result ? `<button class="btn" data-do="coopContinue" data-id="${role}" title="${esc(planeOf(k.saved.run).name)}, step ${k.saved.run.step + 1}">Continue with your friend: ${esc(names.join(" & "))}</button>` : "";
-  }).join("");
-  el.innerHTML = `
-    <div class="sel-head"><h1>Roguewalker</h1><p>Choose your character</p></div>
-    <div class="slots">${slots}</div>
-    <div class="hero c-${ch.color}">
-      <div class="hero-art">${art ? `<img src="${esc(art)}" alt="${esc(ch.name)}">` : ""}<div class="hero-name"><h2>${esc(ch.name)}</h2><p>${esc(ch.tagline)}</p></div></div>
+  const ready = duel.timings.engineReadyMs != null, top = coop ? 0 : openLevel(ch.id);
+  return `<div class="heroes scene c-${ch.color}">
+    <div class="hero">
+      <div class="hero-art">${art ? `<img src="${esc(art)}" alt="${esc(ch.name)}">` : ""}</div>
+      <div class="hero-name"><h2>${esc(ch.name)}</h2><p>${esc(ch.tagline)}${top ? ` <em class="hero-lvl" title="The highest challenge level open to ${esc(ch.name)}">${icon("level")} ${top}</em>` : ""}</p></div>
       <div class="hero-info">
         <p class="blurb">${sameRoom(ch.blurb, CHARACTERS.map((c) => c.blurb))}</p>
         <div class="facts">
@@ -176,12 +229,15 @@ function renderSelect() {
         ${relic ? `<div class="relic-card"><div class="medal">${esc(relic.glyph)}${relicPic(relic.id)}</div><div><span class="tag">Starter relic</span><b>${esc(relic.name)}</b><p>${sameRoom(relic.text, CHARACTERS.map((c) => c.starterRelic?.text ?? ""))}</p></div></div>` : ""}
         <div class="signature"><span class="tag">Signature cards <small>(always yours)</small></span><div class="sig-cards" style="--n:${Math.max(...CHARACTERS.map((c) => startingCards(c).length))}">${signature}</div>
           <p class="hint">${sameRoom(packNote(ch), CHARACTERS.map(packNote))}</p></div>
-        ${coop ? lobbyHtml() : `${openRun || together ? `<div class="sel-continue">${openRun ? `<button class="btn" data-do="continueRun">Continue ${esc(CHARACTERS.find((c) => c.id === openRun.charId)?.name ?? "")}'s run</button>` : ""}${together}</div>` : ""}<div class="sel-buttons">
-          <button class="btn primary big" data-do="begin" ${ch.playable ? "" : "disabled"}>${ready ? "Begin run" : "Begin run (loading the rules engine…)"}</button>
-          <button class="btn big" data-do="coopHost" title="A whole run for two: you send a friend a link, each of you builds a deck, and you fight side by side with shared life">With a friend</button>
-        </div>`}
+        ${coop ? lobbyHtml() : ""}
       </div>
-    </div>`;
+    </div>
+    <header class="scene-head"><button class="orb back" data-do="${coop ? "coopLeave" : "toTitle"}" title="${coop ? "Leave the table" : "Back (Esc)"}">${icon("back")}</button><div class="sel-head"><h1>Choose your character</h1></div></header>
+    <div class="slots">${slots}</div>
+    ${coop ? "" : `<div class="sel-buttons go">
+      <button class="btn big" data-do="coopHost" title="A whole run for two: you send a friend a link, each of you builds a deck, and you fight side by side with shared life">${icon("friend")} With a friend</button>
+      <button class="btn primary big" data-do="begin" ${ch.playable ? "" : "disabled"}>${ready ? "Begin run" : "Begin run <small>(loading the rules engine…)</small>"}</button></div>`}
+  </div>`;
 }
 
 // Animations (fx.ts): where things were is recorded just before a new snapshot is drawn, then played after.
@@ -235,10 +291,11 @@ function announcements(hit: number) {
   if (v.gameOver) {
     if (endShownAt) return;
     endShownAt = performance.now();
+    const win = duel.won;
+    setTimeout(() => { if (ui.screen === "duel") sfx(win ? "victory" : "defeat"); }, fx.live ? hit + 300 : 0);
     if (!fx.live) return;
     endShownAt += hit + 2300;
-    const win = duel.won;
-    setTimeout(() => { if (ui.screen === "duel") { fx.announce(win ? "Victory" : v.winnerId ? "Defeat" : "Draw", win ? "win" : "loss", 2000, win ? (duel.coop ? "Both enemies have fallen" : `${aiName()} has fallen`) : ""); fx.shake(10); if (!ui.opponent) sfx(win ? "victory" : "defeat"); } }, hit + 300);
+    setTimeout(() => { if (ui.screen === "duel") { fx.announce(win ? "Victory" : v.winnerId ? "Defeat" : "Draw", win ? "win" : "loss", 2000, win ? (duel.coop ? "Both enemies have fallen" : `${aiName()} has fallen`) : ""); fx.shake(10); } }, hit + 300);
     setTimeout(() => { if (ui.screen === "duel") render(); }, hit + 2320);
     render(); // takes the result window away again until then
     return;
@@ -248,7 +305,7 @@ function announcements(hit: number) {
   announcedTurn = key;
   if (!fx.live) return;
   const mine = duel.myTurn;
-  fx.announce(duel.coop ? (mine ? "Your team's turn" : "The enemies' turn") : mine ? "Your turn" : aiName(), mine ? "mine" : "theirs", 1050, `Turn ${v.turn}`);
+  fx.announce(duel.coop ? (mine ? "Your team's turn" : "The enemies' turn") : mine ? "Your turn" : aiName(), mine ? "mine" : "theirs", 1050, `Turn ${turnNo(v.turn)}`);
   fx.hold(750);
 }
 
@@ -700,7 +757,7 @@ function renderStatus() {
   else parts.push(`Forge ${duel.version} · engine ready in ${(t.engineReadyMs / 1000).toFixed(1)} s`);
   if (t.gameStartMs != null) parts.push(`game set up in ${(t.gameStartMs / 1000).toFixed(1)} s`);
   if (t.lastAiTurnMs != null) parts.push(`AI turn ${(t.lastAiTurnMs / 1000).toFixed(1)} s (longest ${((t.longestAiTurnMs ?? 0) / 1000).toFixed(1)} s)`);
-  $("#status").textContent = parts.join(" · ");
+  $("#pauseBtn").dataset.engine = parts.join(" · "); // (for the curious: in the page's inspector)
   $<HTMLButtonElement>("#newGameBtn").disabled = t.engineReadyMs == null;
   const over = !duel.view || duel.view.gameOver;
   for (const id of ["#concedeBtn", "#winBtn"]) $<HTMLButtonElement>(id).disabled = over;
@@ -725,7 +782,7 @@ function plate(p: GameViewDto["players"][number], side: "me" | "them") {
     `<div class="pile" data-pile="${title.toLowerCase()}" title="${title}: ${n}"${id ? ` data-card="${esc(id)}"` : ""}>${inner}<b>${n}</b><span>${title}</span></div>`;
   const empty = `<div class="card empty" style="--w:40px"></div>`;
   const piles = [
-    pile("Library", lib ? cardHtml(null, "", 40) : empty, lib),
+    pile("Library", lib ? cardHtml(null, side === "me" && p.isHuman ? "mine" : "", 40) : empty, lib),
     pile("Graveyard", gyTop ? cardHtml(gyTop, "", 40) : empty, gy, gyTop?.id),
     ex ? pile("Exile", cardHtml(exCards[exCards.length - 1] ?? null, "exiled", 40), ex, exCards[exCards.length - 1]?.id) : "",
   ].join("");
@@ -786,7 +843,7 @@ function phaseTrack(v: GameViewDto) {
     return free && i > at && GO[i] ? `<button class="${cls} go" data-do="phase" data-v="${GO[i]}" title="${WHAT[i]}">${inner}</button>` : `<div class="${cls}">${inner}</div>`;
   }).join(`<i class="sep"></i>`);
   const ours = mine;
-  return `<div class="turnbanner ${ours ? "mine" : "theirs"}"><span class="n">Turn ${v.turn}</span>${duel.coop ? (mine ? "Your team's turn" : "Enemies' turn") : mine ? "Your turn" : `${esc(aiName())}'s turn`}</div>
+  return `<div class="turnbanner ${ours ? "mine" : "theirs"}"><span class="n" title="Counted for each side: your turn 3 comes before the enemy's turn 3">Turn ${turnNo(v.turn)}</span>${duel.coop ? (mine ? "Your team's turn" : "Enemies' turn") : mine ? "Your turn" : `${esc(aiName())}'s turn`}</div>
     <div class="phases ${ours ? "mine" : "theirs"}">${phases}</div>`;
 }
 
@@ -802,7 +859,7 @@ function stackVerb(s: GameViewDto["stack"][number]) {
 const ordinal = (n: number) => `${n}${n === 2 ? "nd" : n === 3 ? "rd" : "th"}`;
 /** The stack, top spell big (this is where the AI's spells are shown), the rest as small cards under it. */
 function stackZone(v: GameViewDto, entering: Set<string>) {
-  if (!v.stack.length) return `<div class="stack-empty">Stack</div>`;
+  if (!v.stack.length) return "";
   const [top, ...rest] = [...v.stack].reverse();
   const big = (s: typeof top, w: number) => {
     const relic = relicByName(s.identity.name);
@@ -815,7 +872,7 @@ function stackZone(v: GameViewDto, entering: Set<string>) {
   const tname = (t: { kind: string; id: string }) => t.kind === "player" ? (t.id === duel.me?.id ? "you" : duel.playerName(t.id)) : duel.card(t.id)?.identity.name ?? "?";
   const theirs = !duel.isFriend(top.controllerId);
   const relic = relicByName(top.identity.name);
-  const ability = relic ? `<div class="what">${esc(relic.text)}</div>` : stackVerb(top).includes("activ") ? `<div class="what">${esc(pretty(top.text || "").replace(/^.*?\(\d+\) - /, ""))}</div>` : "";
+  const ability = relic ? `<div class="what">${esc(relic.text)}</div>` : stackVerb(top).includes("activ") ? `<div class="what">${esc(pretty(top.text || "").replace(/^.*?\(\d+\) - /, "").replace(/\s*\[[A-Z][A-Za-z ]*: [^\]]*\]/g, ""))}</div>` : "";
   // spells on the stack are targets too (Counterspell): click them like a card on the battlefield
   const tgt = (s: typeof top) => (targetState("spell", s.id) ? ` data-stack="${esc(s.id)}"` : "");
   const tcls = (s: typeof top) => targetState("spell", s.id);
@@ -920,17 +977,19 @@ function measureRoom(): boolean {
   }
   return changed;
 }
+/** --land-w in style.css: the lands grow a little with the window. */
+const landW = () => (innerHeight <= 520 ? 34 : innerWidth <= 700 ? 42 : Math.max(66, Math.min(90, innerHeight * 0.076)));
 /** Creatures: as big as they can be, in one line or, when that would make them small, in two or three. */
 function creatureRow(cards: Visible[], side: "mine" | "them"): string {
-  const list = heapsOf(cards), { w, h } = room[side], duo = !!duel.coop, gap = duo ? 6 : 10, free = h - (duo ? 70 : 93) - 14;
+  const list = heapsOf(cards), { w, h } = room[side], duo = !!duel.coop, gap = duo ? 6 : 10, free = h - (duo ? 70 : landW() * 1.4) - 14, most = duo ? 84 : 150;
   // extra width: what an attached card or the edges of a heap add
   const extra = (l: Visible[][]) => l.reduce((n, c) => n + (c.length > 1 ? LEAN * Math.min(3, c.length - 1) : peekOf(c[0].attachmentIds.length) * c[0].attachmentIds.length), 0);
   const lay = (lines: number) => {
     const per = Math.ceil(list.length / lines), rows = Array.from({ length: lines }, (_, k) => list.slice(k * per, (k + 1) * per)).filter((r) => r.length), crowd = per > (duo ? 4 : 7);
     const wide = Math.min(...rows.map((r) => (w - gap * per) / (per * (crowd ? 1.22 : 1.4) + extra(r))));
     // one line may be as high as it always was; more lines have to share the room
-    const high = lines === 1 ? Math.max(duo ? 74 : 94, Math.min(84, free / 1.42)) : (free - 6 * (lines - 1)) / lines / 1.42;
-    return { rows, crowd, size: Math.max(28, Math.min(wide, high, duo ? 84 : 94)) };
+    const high = lines === 1 ? Math.max(innerHeight <= 520 ? 46 : duo ? (innerHeight < 800 ? 62 : 74) : 94, Math.min(most, (free - (duo ? 0 : 20)) / 1.42)) : (free - 6 * (lines - 1)) / lines / 1.42;
+    return { rows, crowd, size: Math.max(28, Math.min(wide, high, most)) };
   };
   let best = lay(1);
   if (list.length > 3 && w) for (const n of [2, 3]) { const x = lay(n); if (x.size > best.size * 1.08) best = x; }
@@ -1113,6 +1172,7 @@ function promptBar(): string {
   const src = p.sourceCard ? ` <small>${esc(p.sourceCard.identity.name)}${p.sourceAbilityText ? ": " + esc(p.sourceAbilityText) : ""}</small>` : "";
   switch (i.type) {
     case "chooseAction": {
+      if (passes(p, v)) return `<div class="promptbar waiting"><span class="msg">${waitingText(v)}</span></div>`; // goes on by itself (autoRespond): no button that isn't needed
       const castable = i.actions.some((a) => a.type === "cast" || (a.type === "activateAbility" && !a.isManaAbility));
       const myTurn = duel.myTurn, partner = duel.partnerPassed ? ` <small>${esc(mateName())} is done and waits for you.</small>` : "";
       const top = v.stack[v.stack.length - 1];
@@ -1225,7 +1285,7 @@ function resultBar(v: GameViewDto): string {
     text = win ? "You beat the AI." : v.winnerId ? "The AI won this one." : "Nobody won.";
     buttons = `<button class="btn primary" data-do="new">Play again</button><button class="btn" data-do="menu">Main menu</button>`;
   }
-  return bar(`<strong class="result ${win ? "win" : "loss"}">${head}</strong>${text} Turn ${v.turn}.`, buttons);
+  return bar(`<strong class="result ${win ? "win" : "loss"}">${head}</strong>${text} Turn ${turnNo(v.turn)}.`, buttons);
 }
 
 // ---- modal prompts ----------------------------------------------------------------------------------------------
@@ -1368,9 +1428,10 @@ function addLog(entries: LogEntry[]) {
 }
 
 let toastTimer: number | undefined;
-function toast(msg: string) {
+function toast(msg: string, good = false) {
   const t = $("#toast");
   t.textContent = msg;
+  t.classList.toggle("good", good);
   t.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => t.classList.remove("show"), 4000);
@@ -1666,21 +1727,21 @@ const runScreen = new RunScreen($("#runscreen"), {
     const ch = CHARACTERS.find((c) => c.id === (coop!.mate?.charId ?? coop!.friend?.charId));
     return { name: ch ? (ch.id === coop.run.charId ? "Your friend's " + ch.name : ch.name) : "Your friend", portrait: ch?.portrait ?? null, run: coop.mate, away: coop.away, trouble: coop.lost ?? coop.trouble };
   },
-  leave: () => { leaveCoop(); showSelect(); },
+  leave: () => { leaveCoop(); showTitle(); },
   deck: () => { const r = run(); if (r?.co?.vote === "fight") coop?.game.ready(false); const ch = r && CHARACTERS.find((c) => c.id === r.charId); if (ch) showDeck(ch); },
   abandon: () => {
     const r = run();
     if (r?.co) {
       if (coop!.away) return toast("Your friend has to be here for that. You can leave; the run is kept.");
-      if (confirm("End this run for both of you? Your collections, relics and gold are lost.")) coop!.game.end();
+      void ask({ title: "End this run?", text: "It ends for both of you. Your collections, relics and gold are lost.", yes: "End the run", no: "Play on", danger: true }).then((yes) => { if (yes) coop?.game.end(); });
       return;
     }
-    if (r && !r.result && !confirm("Abandon this run? Its collection, relics and gold are lost.")) return;
-    endRun();
-    showSelect();
+    const leave = () => { if (r && !r.result && r.stats.fights) record(r, true); endRun(); showTitle(); };
+    if (!r || r.result) return leave();
+    void ask({ title: "Abandon this run?", text: "Its collection, relics and gold are lost.", yes: "Abandon", no: "Play on", danger: true }).then((yes) => { if (yes) leave(); });
   },
   newRun: () => { if (run()?.co) { coop!.again(); return showSelect(); } endRun(); showSelect(); },
-  toast: (m) => toast(m),
+  toast: (m, good) => toast(m, good),
 });
 
 function showRun() {
@@ -1688,16 +1749,19 @@ function showRun() {
   if (!r) return showSelect();
   ui.opponent = null;
   ui.character = CHARACTERS.find((c) => c.id === r.charId) ?? ui.character;
+  if (ui.screen !== "run") cut();
   ui.screen = "run";
   document.body.dataset.screen = "run";
+  lastScene = "";
   document.body.classList.remove("in-run", "coop");
   $("#modal").hidden = true;
   showLine();
   if (!r.co) settle(r);
+  if (r.result && !r.news) { record(r); save(); }
   playAmbient(planeOf(r).ambient ?? null);
   // near the plane's end: the pictures of the planes that can come next load ahead of time
-  if (!r.result && ["shop", "boss", "bossReward", "next"].includes(r.node.kind)) for (const p of nextPlanes(r).map((id) => planeById(id)!)) if (!ui.planesLoaded.has(p.id)) { ui.planesLoaded.add(p.id); void preloadCards(planeImages(p)).catch(() => {}); }
-  if (r.result) sfx(r.result === "won" ? "victory" : "defeat");
+  if (!r.result && (["shop", "boss", "bossReward", "next"].includes(r.node.kind) || (r.map && r.step > 3))) for (const p of nextPlanes(r).map((id) => planeById(id)!)) if (!ui.planesLoaded.has(p.id)) { ui.planesLoaded.add(p.id); void preloadCards(planeImages(p)).catch(() => {}); }
+  if (r.result === "won") sfx("victory"); // (a lost duel has had its sound at the table)
   runScreen.render();
 }
 
@@ -1716,21 +1780,21 @@ async function startFight() {
 
 async function toMenu() {
   if (coop) {
-    if (duel.coop && duel.view && !duel.view.gameOver && !coop.lost && !confirm(coop.role === "host" ? "Leave the table? Your run is kept, and this duel starts over when you're both back." : "Leave the table? Your run is kept, and the duel waits for you.")) return;
+    if (duel.coop && duel.view && !duel.view.gameOver && !coop.lost && !(await ask({ title: "Leave the table?", text: coop.role === "host" ? "Your run is kept, and this duel starts over when you're both back." : "Your run is kept, and the duel waits for you.", yes: "Leave" }))) return;
     leaveCoop();
     $("#modal").hidden = true;
-    return showSelect();
+    return showTitle();
   }
+  if (ui.screen !== "duel") return showTitle(); // the run is saved with every step
   if (ui.opponent && duel.view && !duel.view.gameOver) {
     // leaving a run duel counts as losing it (no way around a bad fight by restarting)
-    if (!confirm("Leave this duel? It counts as a loss and ends the run.")) return;
-    duel.concede();
+    if (await ask({ title: "Leave this duel?", text: "It counts as a loss and ends the run.", yes: "Give up", no: "Fight on", danger: true })) duel.concede();
     return;
   }
-  if (duel.view && !duel.view.gameOver && !confirm("Leave this duel and go back to the main menu?")) return;
+  if (duel.view && !duel.view.gameOver && !(await ask({ title: "Leave this duel?", text: "You go back to the main menu.", yes: "Leave" }))) return;
   duel.concede();
   $("#modal").hidden = true;
-  showSelect();
+  showTitle();
 }
 
 document.addEventListener("click", (ev) => {
@@ -1744,23 +1808,29 @@ document.addEventListener("click", (ev) => {
     if (d === "new") return void newDuel();
     if (d === "menu") return void toMenu();
     if (d === "pick") { const ch = CHARACTERS.find((c) => c.id === doEl.dataset.id); if (ch?.playable && !coop?.me.ready) { ui.picked = ch.id; if (coop) coop.choose(ch.id); else renderSelect(); } return; }
+    if (d === "chronicle") { sfx("click"); ui.chronicle = (doEl.dataset.id as "runs" | "feats" | "daily") ?? "runs"; ui.choosingPlane = false; if (!coop) renderSelect(); else toast("Leave the table first."); return; }
+    if (d === "beginDaily") { if (ev.detail <= 1) { const t = daily(); mayBegin(t.char, () => beginRun(t.char, t)); } return; }
+    if (d === "sleeve" || d === "pastRun") { sfx("click"); chronicleClick(d, doEl.dataset.id ?? ""); wearSleeveNow(); return renderSelect(); }
+    if (d === "level") { sfx("click"); ui.level = Number(doEl.dataset.id); return renderSelect(); }
     if (d === "startPlane") {
       if (coop) { if (coop.choosingPlane && ev.detail <= 1) { sfx("click"); coop.choosePlane(doEl.dataset.id!); } return; }
       const ch = CHARACTERS.find((c) => c.id === ui.picked);
       if (!ch || !ui.choosingPlane || ev.detail > 1) return; // (the second click of a double click on "Begin run")
       ui.startPlane = doEl.dataset.id!;
-      localStorage.setItem("rw.startPlane", ui.startPlane);
       return beginRun(ch);
     }
     if (d === "backToSelect" && coop) { sfx("click"); return coop.ready(false); }
-    if (d === "backToSelect") { sfx("click"); return showSelect(); }
+    if (d === "backToSelect") { sfx("click"); return ui.chronicle ? showTitle() : showSelect(); }
+    if (d === "toTitle") { sfx("click"); return showSelect(true); }
+    if (d === "heroes") { sfx("click"); return showSelect(); }
     if (d === "coopHost") {
       const old = keptRun("host");
-      if (old && !old.saved.run.result && !confirm("Open a new table? When a new run begins there, your unfinished run with your friend is gone.")) return;
-      return openCoop("host", Coop.newCode());
+      const open = () => openCoop("host", Coop.newCode());
+      if (!old || old.saved.run.result) return open();
+      return void ask({ title: "Open a new table?", text: "When a new run begins there, your unfinished run with your friend is gone.", yes: "Open it" }).then((yes) => { if (yes) open(); });
     }
     if (d === "coopContinue") { const role = doEl.dataset.id as "host" | "guest", k = keptRun(role); sfx("click"); return k ? openCoop(role, k.code) : renderSelect(); }
-    if (d === "coopLeave") { leaveCoop(); return renderSelect(); }
+    if (d === "coopLeave") { sfx("click"); leaveCoop(); return showTitle(); }
     if (d === "coopReady") { sfx("click"); return coop?.ready(!coop.me.ready); }
     if (d === "coopCopy") { void navigator.clipboard?.writeText(coop!.inviteUrl).then(() => toast("Link copied.")); return; }
     if (d === "begin") { const ch = CHARACTERS.find((c) => c.id === ui.picked); if (ch) askFirstPlane(ch); return; }
@@ -1925,6 +1995,15 @@ document.addEventListener("dragend", () => {
 });
 
 document.addEventListener("keydown", (ev) => {
+  const pause = $("#pause"), dialog = $("#dialog"), typing = (ev.target as HTMLElement).closest("input:not([type=range]):not([type=checkbox]), select");
+  if (ev.key === "Escape") { ev.preventDefault(); return asking() ? dialog.click() : escape(); }
+  const top = asking() ? dialog : !pause.hidden ? pause : null;
+  if (ev.key === "Tab" && top) return trapTab(ev, top);
+  if (ev.key.startsWith("Arrow") && !typing && !(ev.target as HTMLElement).closest("input[type=range]") && (top || ui.screen !== "duel")) {
+    if (moveFocus(ev.key, top ?? $(ui.screen === "run" ? "#runscreen" : ui.screen === "deck" ? "#deckscreen" : "#select"))) ev.preventDefault();
+    return;
+  }
+  if (top) return;
   // Space = the highlighted button in the prompt bar (Go to combat / End turn / Continue / Let it resolve…)
   if (ev.key === " " && !(ev.target as HTMLElement).closest("input, select, button")) {
     const b = barArming() ? null : document.querySelector<HTMLButtonElement>(".promptbar .btn.primary:not([disabled])");
@@ -1954,16 +2033,50 @@ startZoom();
 const motionSel = $<HTMLSelectElement>("#motion");
 motionSel.value = motion();
 motionSel.addEventListener("change", () => setMotion(motionSel.value as Motion));
-const volume = $<HTMLInputElement>("#volume"), muteBtn = $<HTMLButtonElement>("#muteBtn"), ambientOn = $<HTMLInputElement>("#ambientOn");
-const showSound = () => { const s = soundState(); volume.value = String(Math.round(s.volume * 100)); muteBtn.textContent = s.muted ? "🔇" : "🔊"; muteBtn.title = s.muted ? "Sound is off" : "Mute"; ambientOn.checked = s.ambient; };
+const volume = $<HTMLInputElement>("#volume"), muteBtn = $<HTMLButtonElement>("#muteBtn"), ambientOn = $<HTMLInputElement>("#ambientOn"), effectsVol = $<HTMLInputElement>("#effectsVol"), ambientVol = $<HTMLInputElement>("#ambientVol");
+const showSound = () => { const s = soundState(); volume.value = String(Math.round(s.volume * 100)); muteBtn.textContent = s.muted ? "Turn on" : "Mute"; ambientOn.checked = s.ambient; effectsVol.value = String(Math.round(s.effects * 100)); ambientVol.value = String(Math.round(s.ambience * 100)); ambientVol.disabled = !s.ambient; };
 showSound();
 volume.addEventListener("input", () => { setVolume(Number(volume.value) / 100); if (soundState().muted) setMuted(false); showSound(); sfx("click"); });
 muteBtn.addEventListener("click", () => { setMuted(!soundState().muted); showSound(); });
-ambientOn.addEventListener("change", () => setAmbientOn(ambientOn.checked));
+ambientOn.addEventListener("change", () => { setAmbientOn(ambientOn.checked); showSound(); });
+effectsVol.addEventListener("input", () => { setPart("effects", Number(effectsVol.value) / 100); sfx("click"); });
+ambientVol.addEventListener("input", () => setPart("ambience", Number(ambientVol.value) / 100));
 
-$("#newGameBtn").addEventListener("click", () => newDuel());
-$("#menuBtn").addEventListener("click", () => toMenu());
-$("#concedeBtn").addEventListener("click", () => duel.concede());
+// The menu (Esc): over every screen; the title opens its options and credits directly
+const pauseBox = $("#pause");
+let pauseFrom: HTMLElement | null = null;
+$("#pauseBtn").innerHTML = icon("gear");
+function openPause(page: "menu" | "options" | "credits") {
+  if (pauseBox.hidden) pauseFrom = document.activeElement as HTMLElement | null;
+  hideMenu();
+  pauseBox.hidden = false;
+  pauseBox.dataset.page = page;
+  pauseBox.querySelector<HTMLElement>(`.pm-${page} .btn:not(:disabled)`)?.focus({ focusVisible: false } as FocusOptions);
+}
+function closePause() { pauseBox.hidden = true; if (pauseFrom?.isConnected) pauseFrom.focus({ focusVisible: false } as FocusOptions); }
+/** One step back: out of a window, out of a screen, or into the menu. */
+function escape() {
+  if (!pauseBox.hidden) return pauseBox.dataset.page !== "menu" && !(ui.screen === "select" && ui.title) ? openPause("menu") : closePause();
+  if (menuEl) return hideMenu();
+  if (ui.screen === "select") { const back = document.querySelector<HTMLElement>('#select .back'); if (back) back.click(); else openPause("options"); return; }
+  if (ui.screen === "run" && runScreen.closeMap()) return;
+  openPause("menu");
+}
+document.addEventListener("click", (ev) => {
+  const t = ev.target as HTMLElement, what = t.closest<HTMLElement>("[data-pause]")?.dataset.pause;
+  if (t === pauseBox) return closePause();
+  if (!what) return;
+  sfx("click");
+  if (what === "options" || what === "credits") openPause(what);
+  else if (what === "back") escape();
+  else if (what === "fullscreen") void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => toast("This browser doesn't allow it here."));
+  else closePause();
+});
+$("#pauseBtn").addEventListener("click", () => { sfx("click"); openPause("menu"); });
+$("#newGameBtn").addEventListener("click", () => { closePause(); void newDuel(); });
+$("#menuBtn").addEventListener("click", () => { sfx("click"); closePause(); void toMenu(); });
+$("#concedeBtn").addEventListener("click", () => { closePause(); duel.concede(); });
+$("#abandonBtn").addEventListener("click", () => { closePause(); runScreen.abandon(); });
 
 // Playtest buttons (playtest.ts): shown by the option, on by default only on this computer
 $("#winBtn").addEventListener("click", () => { hideMenu(); if (duel.coop) winTogether(); else duel.winNow(); });
@@ -1995,14 +2108,25 @@ function preloadImages() {
 let booting: Promise<void> | null = null;
 function bootEngine() {
   booting ??= duel.boot().then(
-    () => { render(); if (ui.screen === "select") renderSelect(); },
+    () => { wearSleeveNow(); render(); if (ui.screen === "select") renderSelect(); },
     (e) => { ui.bootError = (e as Error).message; console.error(e); render(); },
   );
   return booting;
 }
 
-function showSelect() {
+/** The sleeve on your own library (a picture from a feat), or the ordinary back. */
+function wearSleeveNow() {
+  const f = sleeve(), a = f && sleeveArt(f), art = a && artCrop(a.name, a.set);
+  document.body.classList.toggle("sleeved", !!art);
+  if (art) document.body.style.setProperty("--sleeve", `url("${art}")`);
+}
+/** Tests and bookmarks skip the title with ?straight (remembered for this tab). */
+const straight = (() => { if (new URLSearchParams(location.search).has("straight")) sessionStorage.setItem("rw.straight", "1"); return sessionStorage.getItem("rw.straight") === "1"; })();
+function showTitle() { showSelect(!straight); }
+function showSelect(title = false) {
+  ui.title = title;
   ui.choosingPlane = false;
+  ui.chronicle = null;
   playAmbient(null);
   ui.screen = "select";
   document.body.dataset.screen = "select";
@@ -2013,8 +2137,10 @@ function showSelect() {
 const deckScreen = new DeckScreen($("#deckscreen"), { toast: (m) => toast(m) });
 function showDeck(ch: Character) {
   const r = run();
-  if (!r || r.result) return showSelect();
+  if (!r || r.result) return showTitle();
   const pool = collectionOf(r);
+  cut();
+  lastScene = "";
   const fresh = new Set([...pool.keys()].filter((n) => !ui.seenCollection.has(n)));
   ui.seenCollection = new Set(pool.keys());
   ui.screen = "deck";
@@ -2040,18 +2166,24 @@ function showDeck(ch: Character) {
 /** "Begin run": an unfinished run is only given up after asking; then the first plane is chosen. */
 function askFirstPlane(ch: Character) {
   if (!ch.playable) return;
+  mayBegin(ch, () => { ui.choosingPlane = true; renderSelect(); });
+}
+/** An unfinished run ends when another begins: asks first. */
+function mayBegin(ch: Character, go: () => void) {
   const old = run();
-  if (old && !old.result && !confirm(`Start a new run with ${ch.name}? Your unfinished run with ${CHARACTERS.find((c) => c.id === old.charId)?.name ?? "another character"} ends.`)) return;
   sfx("click");
-  ui.choosingPlane = true;
-  renderSelect();
-  $("#select").scrollTop = 0;
+  if (!old || old.result) return go();
+  void ask({ title: "Start a new run?", text: `${ch.name} sets out, and your unfinished run with ${CHARACTERS.find((c) => c.id === old.charId)?.name ?? "another character"} ends.`, yes: "Start it", no: "Keep the old one", danger: true }).then((yes) => { if (yes) go(); });
 }
 /** A new run with this character on the chosen plane. */
-function beginRun(ch: Character) {
+function beginRun(ch: Character, day?: ReturnType<typeof daily>) {
   ui.choosingPlane = false;
-  const r = newRun(ch, undefined, ui.startPlane);
+  ui.chronicle = null;
+  const old = run();
+  if (old && !old.result && old.stats.fights) record(old, true);
+  const r = day ? newRun(ch, day.seed, day.plane.id, 0, day.day) : newRun(ch, undefined, ui.startPlane, Math.min(ui.level, openLevel(ch.id)));
   void preloadCards(planeImages(planeOf(r))).catch(() => {});
+  if (!day) localStorage.removeItem("rw.startOffer");
   ui.character = ch;
   ui.seenCollection = new Set(collectionOf(r).keys());
   // the packs' pictures load while the first one is still sealed
@@ -2059,6 +2191,7 @@ function beginRun(ch: Character) {
   showRun();
 }
 
+wearSleeveNow();
 render();
 preloadImages();
 bootEngine();
@@ -2066,5 +2199,5 @@ bootEngine();
 const invite = new URLSearchParams(location.search).get("with");
 if (invite && /^[A-Z0-9]{6}$/.test(invite)) { showSelect(); openCoop("guest", invite); } // the address keeps the code: reloading leads back to the table
 else if (sessionStorage.getItem(TABLE)) { showSelect(); openCoop("host", sessionStorage.getItem(TABLE)!); }
-else if (run() && !run()!.result) showRun();
-else showSelect();
+else if (straight && run() && !run()!.result) showRun();
+else showTitle();

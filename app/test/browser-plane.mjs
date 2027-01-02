@@ -1,6 +1,6 @@
 // Real-browser check of a whole run through its three planes (RW_VIA=theros,ixalan,phyrexia picks them; default the first of each act): the built game through the launcher (what Roguewalker.bat
 // runs), headless Chrome over the DevTools protocol. Begins a run and clicks through every step the way a player
-// would: encounter intro -> duel -> reward -> event -> crossroads (elite) -> event -> boss -> boss reward -> the
+// would: the plane's map, spot by spot (elites where the roads lead there) -> boss -> boss reward -> the
 // run's end. The first duel is played out by the duel bot (same as browser-duel.mjs); the others are started and
 // checked (seating, life, relics in the command zone), then ended as a win through the test hook, to keep the
 // test short. Also opens Collection & deck once and takes a card out (the collection must keep it).
@@ -66,7 +66,7 @@ try {
   await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await sleep(1000);
   // RW_MOTION=off|reduced|full plays the plane with that animation setting
   await evalJs(`localStorage.removeItem("rw.run2"); localStorage.removeItem("rw.run"); ${process.env.RW_FRESH ? `localStorage.removeItem("mtg.cardImages.v3");` : ""} ${process.env.RW_MOTION ? `localStorage.setItem("rw.motion", ${JSON.stringify(process.env.RW_MOTION)});` : `localStorage.removeItem("rw.motion");`} location.reload()`);
@@ -82,7 +82,8 @@ try {
   console.log(`[${secs()}s] select:`, await text(".hero"));
   await click('[data-do="begin"]');
   if ((await evalJs(`document.querySelectorAll('[data-do="startPlane"]').length`)) !== 2) bad("no choice of the first plane");
-  await click(`[data-do="startPlane"][data-id="${via[0] ?? "innistrad"}"]`);
+  const offered = await evalJs(`[...document.querySelectorAll('[data-do="startPlane"]')].map((e) => e.dataset.id)`);
+  await click(`[data-do="startPlane"][data-id="${offered.includes(via[0]) ? via[0] : offered[0]}"]`);
   await sleep(1200);
   if (await evalJs(`document.body.dataset.screen`) !== "run") bad("Begin run didn't open the run screen");
   await shot("run-start");
@@ -288,6 +289,21 @@ try {
       await sleep(800);
       continue;
     }
+    if (st.node === "roads") {
+      await sleep(400);
+      if (!(await evalJs(`(() => { const s = document.querySelector(".runscreen"); return s.scrollHeight <= s.clientHeight + 1; })()`))) bad("the map doesn't fit the screen");
+      if (st.step === 0 || st.step === 3) await shot("map");
+      // every way has an elite: the way with the most different things
+      const go = await runJs(`(() => { const row = r.map.rows[r.step], can = [...document.querySelectorAll(".spot.now")].map((e) => Number(e.dataset.i)); return { can, i: [...can].sort((a, b) => row[b].to.length - row[a].to.length)[0] }; })()`);
+      if (!go.can.length) { bad("no spot to choose at step " + st.step); break; }
+      console.log(`[${secs()}s] step ${st.step} · map: ${await evalJs(`[...document.querySelectorAll(".spot.now")].map((e) => e.ariaLabel).join("  |  ")`)}`);
+      await evalJs(`document.querySelector('.spot.now[data-i="${go.i}"]').dispatchEvent(new MouseEvent("mouseover", { bubbles: true }))`);
+      if (!(await text(".map-note b"))) bad("pointing at a spot says nothing");
+      await click(`.spot.now[data-i="${go.i}"]`);
+      await sleep(500);
+      if (await runJs(`r.node.kind === "roads"`)) bad("clicking a spot did nothing");
+      continue;
+    }
     if (st.node === "choice" && !st.done) {
       await sleep(500);
       await shot("crossroads");
@@ -314,7 +330,7 @@ try {
   console.log(`[${secs()}s] END:`, JSON.stringify(fin), "|", await text(".run-body h2"));
   console.log("story:", await evalJs(`[...document.querySelectorAll(".story li")].map(l => l.textContent).join(" / ")`));
   if (fin?.result !== "won") bad("the run wasn't completed");
-  // three fights are steps of the plane (encounter, crossroads, boss); an event may add one
+  // every way has three fights at least (start, gate, boss)
   const planes = await runJs("r.visited");
   console.log("planes:", planes.join(", "));
   if (via.length && via.join() !== planes.join()) bad("not the planes that were chosen");

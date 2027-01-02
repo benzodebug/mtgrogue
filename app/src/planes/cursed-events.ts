@@ -1,6 +1,7 @@
 // Two events per plane that put its cursed relics on the table: three to choose from, all of them helpful and none of them kind.
 // Texts are our own. Every relic named in a detail line shows its picture and rules under the choice (relicsIn).
 import type { GameEvent, EventCtx } from "./types.ts";
+import { setOf } from "../cards.ts";
 
 interface Offer { relic: string; name: string; label: string; says: string }
 const take = (o: Offer, i: number) => ({
@@ -79,3 +80,8 @@ export const IXALAN_CURSED_EVENTS: GameEvent[] = [
       { relic: "conquistadors_heavy_armor", name: "Conquistador's Heavy Armor", label: "Reach for the armour", says: "Nothing will ever get through it. It takes you a while to stand up, and longer to stop falling over." },
     ], { label: "Wash your face and go", says: "The water does you good. Behind you something sinks slowly back to the bottom." }),
 ];
+
+/** The same for the planes written with craft-kit.ts: id, title, picture, text, three times relic, label and what it says, then the way out. */
+type CursedEvent = [id: string, title: string, art: string, text: string, offers: [relic: string, label: string, says: string][], leave: string, left: string];
+export const cursedEvents = (planeId: string, nameOf: (relic: string) => string, list: CursedEvent[]): GameEvent[] => list.map(([id, title, art, text, offers, label, says]) =>
+  event(planeId, id, title, { name: art, set: setOf(art) }, text, offers.map(([relic, way, told]) => ({ relic, name: nameOf(relic), label: way, says: told })), { label, says }));

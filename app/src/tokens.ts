@@ -33,7 +33,10 @@ const MAKER: Record<string, { name: string; set: string }> = {
   "Eldrazi": { name: "Ulamog's Crusher", set: "ROE" },
   "Eldrazi Scion": { name: "Emrakul's Hatcher", set: "ROE" },
   "Tetravite": { name: "Tetravus", set: "ATQ" },
+  "Moaning Wall": { name: "Moaning Wall", set: "HOU" }, // (back from the dead; its token was never printed)
 };
+/** Our own tokens that look like no printed one: name, size and colour. */
+const OURS: Record<string, { name: string; set: string }> = { "Zombie|1/1|W": { name: "Binding Mummy", set: "AKH" } };
 
 export const tokenName = (name: string) => name.replace(/ Token$/, "");
 const sorted = (colors: string) => [...colors.replace(/[^WUBRG]/g, "")].sort().join("");
@@ -44,6 +47,8 @@ export function tokenFace(c: TokenLike): TokenFace | null {
   const name = tokenName(c.identity.name), pt = `${c.basePower}/${c.baseToughness}`;
   const alias = ALIAS[`${name}|${pt}`];
   if (alias) return { kind: "print", name, ...alias };
+  const ours = OURS[`${name}|${pt}|${sorted(c.color)}`];
+  if (ours) return { kind: "art", ...ours };
   const named = (TOKENS as TokenPrint[]).filter((t) => t.name === name);
   if (named.length) {
     // the closest match: colour first, then size (an Ooze or a grown token has no fixed one)

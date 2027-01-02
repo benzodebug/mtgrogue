@@ -4,6 +4,7 @@
 // Rules, stats and mana-symbol rendering are ported from Babam/mtg-site/deckbuilder.html (see cards.ts); the
 // layout is new and small. Changes are saved as you go; Done needs a legal deck (at least minDeck cards).
 import { imageByName } from "./cardimg.ts";
+import { ask } from "./dialog.ts";
 import {
   cardInfo, majorType, isBasic, cantAdd, copiesLeft, deckStats, suggestLands, total, powerOf,
   BASICS, COLORS, COLOR_NAMES, MAX_COPIES, RARITY_NAMES, type CardCounts, type MajorType,
@@ -126,9 +127,8 @@ export class DeckScreen {
       return this.change(() => { for (const b of BASICS) this.deck.set(b.name, lands.get(b.name) ?? 0); });
     }
     if (d === "reset" && src.starter) {
-      if (!confirm("Replace your deck with the suggested one? All your cards stay in your collection.")) return;
       const starter = src.starter;
-      return this.change(() => { this.deck = new Map(starter); });
+      return void ask({ title: "Use the suggested deck?", text: "It takes the place of yours. All your cards stay in your collection.", yes: "Use it" }).then((yes) => { if (yes) this.change(() => { this.deck = new Map(starter); }); });
     }
     if (d === "fill" && src.fill) { const full = src.fill(this.deck); return this.change(() => { this.deck = full; }); }
     if (d === "done") {

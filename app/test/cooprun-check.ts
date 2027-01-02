@@ -6,7 +6,7 @@ export {};
 const store = new Map<string, string>();
 (globalThis as any).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
 const R = await import("../src/run.ts");
-const C = await import("../src/cooprun.ts");
+const C = await import("../src/cooprun.ts"), { relicById } = await import("../src/relics.ts");
 const { CHARACTERS } = await import("../src/characters.ts");
 const { planesOfAct, enemyById, PLANES_PER_RUN } = await import("../src/planes/index.ts");
 type Msg = { meet: import("../src/cooprun.ts").Meeting } | import("../src/cooprun.ts").RunMsg;
@@ -85,7 +85,8 @@ for (let i = 0; i < runs; i++) {
     const told = (r: typeof a | null) => r && JSON.stringify({ ...r, life: 0, maxLife: 0, co: { ...r.co, shown: 0, shownMax: 0 } }); // (each works out the life itself)
     if (told(pages[0].friend) !== told(b) || told(pages[1].friend) !== told(a)) fail(`${tag} ${when}: a copy of the partner's run is old`);
     if (a.charId !== chars[0] || b.charId !== chars[1]) fail(`${tag} ${when}: characters mixed up`);
-    if (!a.result && (a.life < 1 || a.life > a.maxLife || a.maxLife < C.TEAM_LIFE)) fail(`${tag} ${when}: life ${a.life}/${a.maxLife}`);
+    const costs = [a, b].flatMap((r) => r.relics).reduce((n, id) => n + Math.max(0, -(relicById(id)?.maxLife ?? 0)), 0); // (some cursed relics lower the maximum)
+    if (!a.result && (a.life < 1 || a.life > a.maxLife || a.maxLife < C.TEAM_LIFE - costs)) fail(`${tag} ${when}: life ${a.life}/${a.maxLife}`);
     if (a.fight && (!a.fight.second || a.fight.second.enemyId === a.fight.enemyId || !enemyById(a.fight.second.enemyId))) fail(`${tag} ${when}: no second enemy`);
     const tiers = (x?: string, y?: string) => [x, y].map((id) => enemyById(id ?? "")?.tier).join("+"), proper = ["common+common", "elite+elite", "boss+elite"];
     if (a.fight && !a.fight.fromEvent && !proper.includes(tiers(a.fight.enemyId, a.fight.second?.enemyId))) fail(`${tag} ${when}: the enemies are ${tiers(a.fight.enemyId, a.fight.second?.enemyId)}`);

@@ -59,7 +59,7 @@ try {
   await send("Page.enable"); await send("Runtime.enable");
   await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 950, deviceScaleFactor: 1, mobile: false });
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await until("!!window.__rw");
   await evalJs(`${process.env.RW_FRESH ? 'localStorage.removeItem("mtg.cardImages.v3");' : ""} localStorage.removeItem("rw.run2"); localStorage.setItem("rw.motion", "off"); localStorage.setItem("rw.speed", "0"); window.__old = 1; location.reload()`);
   await until("!window.__old && !!window.__rw");
@@ -67,7 +67,7 @@ try {
   await click('[data-do="begin"]'); await click('[data-do="startPlane"]');
   await until("!!window.__rw.run()");
   const duel = async (deck) => {
-    await load(`(r) => { r.queue = []; r.relics = []; r.result = null; r.life = r.maxLife = 90; r.planeId = "innistrad"; r.step = 0; r.trail = []; r.collection = ${JSON.stringify(deck)}; r.deck = r.collection; r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 0, cutCards: 0, reward: { gold: [1, 1] }, fromEvent: false }; }`);
+    await load(`(r) => { delete r.map; r.queue = []; r.relics = []; r.result = null; r.life = r.maxLife = 90; r.planeId = "innistrad"; r.step = 0; r.trail = []; r.collection = ${JSON.stringify(deck)}; r.deck = r.collection; r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 0, cutCards: 0, reward: { gold: [1, 1] }, fromEvent: false }; }`);
     await until(`!!document.querySelector('[data-run="fight"]')`); await sleep(400);
     await click('[data-run="fight"]');
     if (!(await until("!!window.__rw.duel.prompt && window.__rw.duel.view?.turn <= 1", 60000))) bad("the duel didn't start");

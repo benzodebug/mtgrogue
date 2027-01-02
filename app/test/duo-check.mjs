@@ -40,7 +40,7 @@ try {
   const shot = async (n) => fs.writeFileSync(path.join(out, `duo-${n}.png`), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).result.data, "base64"));
   await send("Page.enable"); await send("Runtime.enable");
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await until("!!window.__rw");
   for (const who of (process.argv[2] ?? Object.keys(TESTS).join(",")).split(",")) {
     const T = TESTS[who];

@@ -107,8 +107,9 @@ export interface PlaneShop {
   relics: Relic[];
 }
 
-/** A plane's run of steps. "choice" = normal or elite; "next" = choose the next plane. */
-export type StepKind = "fight" | "event" | "choice" | "shop" | "boss" | "bossReward" | "next";
+/** What a step is. A plane's own list of steps is for a run with a friend; alone it's a map (planemap.ts), where "roads" = choose the next spot.
+ *  "choice" = normal or elite; "next" = choose the next plane. */
+export type StepKind = "roads" | "fight" | "event" | "choice" | "shop" | "boss" | "bossReward" | "next";
 
 export interface Plane {
   id: string;
@@ -169,6 +170,8 @@ export interface EventChoice {
   label: string;
   /** What it costs or gives, shown under the label. */
   detail: string;
+  /** The enemy this choice leads to and its life change: LIFE in the detail becomes the life it will have (run.ts). */
+  foe?: { id: string; life: number };
   /** Shown only when this holds (conditional options: your deck, collection or relics). */
   showIf?: (ctx: EventCtx) => boolean;
   /** Why it can't be chosen now (not enough gold…), or null. */

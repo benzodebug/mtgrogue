@@ -58,7 +58,7 @@ try {
   await send("Page.enable"); await send("Runtime.enable");
   await send("Page.addScriptToEvaluateOnNewDocument", { source: SPY });
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await sleep(800);
   await js(`["rw.run2", "rw.sound"].forEach((k) => localStorage.removeItem(k)); location.reload()`);
   await sleep(1000);
@@ -73,12 +73,13 @@ try {
   await sleep(4000);
   const wind = await js("window.__snd.level()");
   check(wind > 0.0005, `the wind can be heard (level ${wind.toFixed(4)})`);
-  await press("#muteBtn"); await sleep(1500);
+  await press("#pauseBtn"); await press('#pause .pm-menu [data-pause="options"]'); await press("#muteBtn"); await sleep(1500);
   const muted = await js("window.__snd.level()");
   check(muted < 0.0001, `mute silences everything (level ${muted.toFixed(5)})`);
-  await press("#muteBtn"); await sleep(300);
+  await press("#muteBtn"); await js(`document.querySelector('#pause [data-pause="back"]').click(); document.querySelector('#pause [data-pause="resume"]').click()`); await sleep(300);
   await js("for (let i = 0; i < 12; i++) for (const a of [\"openPack\", \"skipPack\", \"ackPack\", \"ackDeck\"]) document.querySelector(`[data-run=\"${a}\"]`)?.click();"); await sleep(300); // the starting packs, and the suggested deck
   await js(`document.querySelector('[data-run="ack"]')?.click()`); await sleep(500);
+  await js(`document.querySelector(".spot.now")?.click()`); await sleep(500); // the first spot on the map is a fight
   const n0 = await js(`window.__snd.played.filter((x) => /^ambient/.test(x)).length`);
   await js(`document.querySelector('[data-run="fight"]').click()`);
   check(await waitFor(`!!window.__rw.duel.prompt`, 40), "a duel starts");

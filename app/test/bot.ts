@@ -156,7 +156,7 @@ export function playOne(opp: Opponent, myDeck: Decklist, meL: Loadout, maxSecond
           const power = able.map((a: any) => Number(card(a.attackerId)?.power ?? 0)).sort((x: number, y: number) => y - x);
           const through = power.slice(theirs.length).reduce((n: number, x: number) => n + x, 0);
           // or when it has the wider board by far (or no time left) and enough gets past the blockers
-          const wide = able.length >= 2 * theirs.length + 2 && through >= 4, late = library <= 6 && through > 0;
+          const wide = able.length >= 2 * theirs.length + 2 && through >= 4, late = (library <= 6 && through > 0) || (library <= 11 && through >= 3); // (a stall is lost by an empty library: a person would press, too)
           if (able.length && (wide || late || through >= (v.players.find((p: any) => p.id === oppId)?.life ?? 99))) return { type: "chooseAttackers", output: { type: "declareAttackers", assignments: able.map((a: any) => ({ attackerId: a.attackerId, targetId: target.id })) } };
           return { type: "chooseAttackers", output: { type: "declareAttackers", assignments } };
         }

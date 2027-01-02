@@ -232,7 +232,7 @@ const EVENTS: GameEvent[] = [
     art: { name: "Moonmist", set: "ISD" },
     text: "Howls rise from the Kessig woods. A pack is hunting tonight, and the hunters of Gavony pay well for every pelt. So do the wolves, in their own way.",
     choices: [
-      { id: "hunt", label: "Join the hunt", detail: "Fight The Kessig Pack (12 life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.",
+      { id: "hunt", label: "Join the hunt", detail: "Fight The Kessig Pack (LIFE life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.", foe: { id: "kessig_pack", life: -4 },
         run: (c) => { c.fight("kessig_pack", { gold: [30, 30], curated: "rare" }, -4); return "You load your crossbow with silver and walk into the woods."; } },
       { id: "silver", label: "Buy silver traps", detail: "Pay 40 gold: gain the relic Moonsilver Charm.",
         blocked: (c) => (c.gold < 40 ? "You need 40 gold." : c.relics.includes("moonsilver_charm") ? "You already have it." : null),

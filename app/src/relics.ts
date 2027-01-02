@@ -282,6 +282,20 @@ export const ABUNDANCE: Relic = {
   ],
 };
 
+/** The same, but only from the rival's fourth turn on (balance.ts `late`): two cards a turn from the start beat even a much better deck. */
+export const LATE_FROM = 4;
+export const ABUNDANCE_LATE: Relic = {
+  ...ABUNDANCE, id: "rivals_hunger", name: "Rival's Hunger",
+  text: "It grows hungrier as the duel goes on: from its fourth turn it draws an extra card each turn (until ten cards are left in its library) and may play an extra land each turn.",
+  script: [
+    "T:Mode$ Phase | Phase$ Draw | ValidPlayer$ You | TriggerZones$ Command | CheckSVar$ RWLeft | SVarCompare$ GT10 | Static$ True | Execute$ TrigMore | TriggerDescription$ At the beginning of your draw step, from your fourth turn on, if your library has more than ten cards, draw an additional card.",
+    `SVar:TrigMore:DB$ Draw | Defined$ You | NumCards$ 1 | ConditionCheckSVar$ RWTurn | ConditionSVarCompare$ GE${LATE_FROM}`,
+    "SVar:RWLeft:Count$InYourLibrary",
+    "SVar:RWTurn:Count$YourTurns",
+    `S:Mode$ Continuous | Affected$ You | AdjustLandPlays$ 1 | EffectZone$ Command | CheckSVar$ RWTurn | SVarCompare$ GE${LATE_FROM} | Description$ From your fourth turn on, you may play an additional land on each of your turns.`,
+  ],
+};
+
 const SEAT_NAMES = ["Roguewalker Seat of the Wanderer", "Roguewalker Seat of the Rival", "Roguewalker Seat of the Companion", "Roguewalker Seat of the Second Rival"]; // you, the AI; with a friend: host, enemy, friend, enemy
 /**
  * The player always goes first (user, 2026-12-30). Forge gives the first turn to whoever has a card of exactly this name in the
@@ -298,7 +312,7 @@ export const relicRarity = (r: Relic) => (r.curse || r.kind === "plane" || r.kin
 export const relicTone = (r: Relic) => { const x = relicRarity(r); return x ? `ra-${x.toLowerCase()}` : ""; };
 const REGISTRY = new Map<string, Relic>();
 export function registerRelics(list: Relic[]) { for (const r of list) REGISTRY.set(r.id, r); }
-registerRelics([...Object.values(RELICS), ...Object.values(CURSES), ABUNDANCE]);
+registerRelics([...Object.values(RELICS), ...Object.values(CURSES), ABUNDANCE, ABUNDANCE_LATE]);
 export const allRelics = () => [...REGISTRY.values()];
 export const relicById = (id: string) => REGISTRY.get(id) ?? null;
 export const relicByName = (name: string) => [...REGISTRY.values()].find((r) => r.name === name) ?? null;
@@ -319,6 +333,8 @@ function relicScript(r: Relic) {
 /** Tokens that Forge has no script for; the engine takes ours like its own. */
 const TOKENS: Record<string, string[]> = {
   rw_g_1_1_wolf: ["Name:Wolf Token", "ManaCost:no cost", "Colors:green", "Types:Creature Wolf", "PT:1/1", "Oracle:"],
+  rw_c_1_1_shapeshifter: ["Name:Shapeshifter Token", "ManaCost:no cost", "Types:Creature Shapeshifter", "K:Changeling", "PT:1/1", "Oracle:Changeling"],
+  rw_w_1_1_zombie: ["Name:Zombie Token", "ManaCost:no cost", "Colors:white", "Types:Creature Zombie", "PT:1/1", "Oracle:"],
   rw_b_1_1_spirit: ["Name:Spirit Token", "ManaCost:no cost", "Colors:black", "Types:Creature Spirit", "PT:1/1", "Oracle:"],
   rw_c_2_2_elemental: ["Name:Elemental Token", "ManaCost:no cost", "Types:Creature Elemental", "PT:2/2", "Oracle:"],
   rw_g_1_1_elemental: ["Name:Elemental Token", "ManaCost:no cost", "Colors:green", "Types:Creature Elemental", "PT:1/1", "Oracle:"],

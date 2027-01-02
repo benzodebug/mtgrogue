@@ -18,14 +18,17 @@ function watch(e: (typeof all)[number]): Promise<{ text: string; wrong: string[]
     const end = (why: string) => {
       if (done) return;
       done = true; clearTimeout(timer); engine.dispose();
-      const strong = e.tier !== "common", list = [...turns.values()].slice(0, why === "enough" ? -1 : undefined);
+      const strong = e.tier !== "common", late4 = R.enemyRelics(e).some((x) => x.id === "rivals_hunger"), list = [...turns.values()].slice(0, why === "enough" ? -1 : undefined);
       // cards drawn in the draw step only (a deck's own card draw comes later in the turn)
-      const draws = list.map((t) => ({ had: t.from, n: t.from - t.to })), early = draws.filter((d) => d.had > 11), late = draws.filter((d) => d.had <= 10 && d.had > 1);
-      const own = e.id === "griselbrand" ? 1 : 0, two = list.filter((t) => t.lands.size > 1).length;
+      const draws = list.map((t, i) => ({ more: strong && (!late4 || i + 1 >= 4) ? 1 : 0, had: t.from, n: t.from - t.to })), early = draws.filter((d) => d.had > 11 + (e.id === "sidisi" ? 1 : 0)), late = draws.filter((d) => d.had <= 10 && d.had > 1);
+      const own = e.id === "griselbrand" || e.id === "sidisi" ? 1 : 0, buys = e.id === "erebos", // (Sidisi puts one into her graveyard each upkeep; Erebos can pay for cards at any time)
+        two = list.filter((t) => t.lands.size > 1).length;
       if (!atStart) wrong.push("never began"); else if (atStart.length) wrong.push("creatures in play at the start: " + atStart.join());
       if (early.length < 3) wrong.push("too few turns: " + why);
-      if (early.some((d) => d.n !== 1 + own + (strong ? 1 : 0))) wrong.push("draws " + early.map((d) => d.n));
-      if (late.some((d) => d.n !== 1 + own)) wrong.push("draws with a small library " + late.map((d) => d.n));
+      if (early.some((d) => (buys ? d.n < 1 + d.more : d.n !== 1 + own + d.more))) wrong.push("draws " + early.map((d) => d.n));
+      if (late.some((d) => (buys ? d.n < 1 : d.n !== 1 + own))) wrong.push("draws with a small library " + late.map((d) => d.n));
+      const ramps = e.deck.cards.some((c) => ["Harrow", "Growth Spasm", "Ondu Giant"].includes(c.name)); // (these put a second land into play themselves)
+      if (late4 && !ramps && list.slice(0, 3).some((t) => t.lands.size > 1)) wrong.push("two lands in a turn before its fourth");
       if (!strong && two) wrong.push("an ordinary enemy played two lands in a turn");
       resolve({ text: `${e.tier} ${e.name}: draws ${early.map((d) => d.n).join("")}${late.length ? " then " + late.map((d) => d.n).join("") : ""}, turns with two lands ${two} of ${list.length}`, wrong, two });
     };

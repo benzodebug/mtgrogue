@@ -37,8 +37,13 @@ export interface DuelEvents {
 export const PACE = { cast: 1400, resolve: 500, land: 550, attack: 900, block: 2000, dies: 500, life: 500, mine: 200, combat: 500, combatMine: 350 };
 /** The AI never moves from one step to the next faster than this (any speed except Instant). */
 export const PHASE_MIN_MS = 400;
+/** The steps in between, when nothing happens in them: nobody has to read anything there. */
+const QUIET_STEPS = new Set(["untap", "upkeep", "draw", "combatBegin", "combatEnd", "cleanup"]), QUIET_MS = 200;
 /** With a friend two enemies play in one turn: steps where nothing happens go by faster. */
 const COOP_STEP_MS = 200;
+
+/** The engine counts both sides' turns; people count their own: your third turn and the enemy's third are both turn 3. */
+export const turnNo = (t: number) => Math.ceil(t / 2);
 
 type Visible = Extract<CardView, { visibility: "visible" }>;
 export const isVisible = (c: CardView): c is Visible => c.visibility === "visible";
@@ -374,7 +379,7 @@ export class Duel {
     const entries = prev ? diffViews(prev, next, setBefore, this.coop ? (id) => this.isFriend(id) : undefined) : [];
     const pace = prev ? paceFor(prev, next, this.myTurn) : { ms: 0, aiStep: false };
     let pause = pace.ms * this.speed;
-    if (pace.aiStep && this.speed > 0) pause = Math.max(pause, this.coop ? COOP_STEP_MS : PHASE_MIN_MS);
+    if (pace.aiStep && this.speed > 0) pause = Math.max(pause, this.coop ? COOP_STEP_MS : !pace.ms && QUIET_STEPS.has(next.step) ? QUIET_MS : PHASE_MIN_MS);
     if (next.gameOver && !prev?.gameOver) {
       const winner = next.players.find((p) => p.id === next.winnerId);
       entries.push({ text: winner ? (this.won ? "You win the duel!" : this.coop ? "Your enemies win the duel." : `${winner.name} wins the duel.`) : "The duel ended in a draw.", who: "sys" });
@@ -460,7 +465,7 @@ function diffViews(prev: GameViewDto, next: GameViewDto, lifeSet: Set<string>, i
   const says = (id: string, verb: string) => `${pname(id)} ${human.has(id) ? verb : verb + "s"}`; // all our verbs take a plain -s
 
   if (next.turn !== prev.turn) {
-    out.push({ text: `Turn ${next.turn}: ${isFriend ? (isFriend(next.activePlayerId) ? "your team" : "the enemies") : pname(next.activePlayerId)}`, who: "sys", turnHeader: true });
+    out.push({ text: `Turn ${turnNo(next.turn)}: ${isFriend ? (isFriend(next.activePlayerId) ? "your team" : "the enemies") : pname(next.activePlayerId)}`, who: "sys", turnHeader: true });
   }
 
   // spells and abilities put on the stack

@@ -31,7 +31,7 @@ try {
   const shot = async (n) => fs.writeFileSync(path.join(out, `table-${n}.png`), Buffer.from((await send("Page.captureScreenshot", { format: "png" })).result.data, "base64"));
   await send("Page.enable"); await send("Runtime.enable");
   for (let i = 0; i < 40; i++) { try { await fetch(`http://localhost:${PORT}/`); break; } catch { await sleep(250); } }
-  await send("Page.navigate", { url: `http://localhost:${PORT}/` });
+  await send("Page.navigate", { url: `http://localhost:${PORT}/?straight` });
   await until("!!window.__rw");
   const size = (width, height) => send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   await size(1900, 946);
@@ -44,7 +44,7 @@ try {
   // ---- the event screen ----
   for (const [w, h] of [[1900, 946], [1500, 855], [1280, 720]]) {
     await size(w, h);
-    await load(`(r) => { r.queue = []; r.fight = null; r.step = 1; r.planeId = "innistrad"; r.life = 18; r.node = { kind: "event", done: false, eventId: "sealed_crypt" }; }`);
+    await load(`(r) => { delete r.map; r.queue = []; r.fight = null; r.step = 1; r.planeId = "innistrad"; r.life = 18; r.node = { kind: "event", done: false, eventId: "sealed_crypt" }; }`);
     await until(`(() => { const i = document.querySelector(".ev-art img"); return i && i.complete && i.naturalWidth > 0; })()`, 8000);
     const e = await js(`(() => { const b = document.querySelector(".event").getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height), bottom: Math.round(b.bottom), low: Math.round(Math.max(...[...document.querySelectorAll(".choice")].map((c) => c.getBoundingClientRect().bottom))) }; })()`);
     check(e.w * e.h > w * h * .5 && e.bottom <= h && e.low <= e.bottom, `the event fills ${w}x${h}: ${JSON.stringify(e)} = ${Math.round(100 * e.w * e.h / w / h)}% of the window`);
@@ -55,7 +55,7 @@ try {
 
   // ---- the duel ----
   const DECK = [["Ajani's Pridemate", 6], ["Bonesplitter", 5], ["Intangible Virtue", 4], ["Sakura-Tribe Elder", 1], ["Plains", 14]];
-  await load(`(r) => { r.queue = []; r.step = 0; r.planeId = "innistrad"; r.life = r.maxLife = 90; r.deck = ${JSON.stringify(DECK)}; r.collection = ${JSON.stringify(DECK.slice(0, 4))}; r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 60, cutCards: 3, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; }`);
+  await load(`(r) => { delete r.map; r.queue = []; r.step = 0; r.planeId = "innistrad"; r.life = r.maxLife = 90; r.deck = ${JSON.stringify(DECK)}; r.collection = ${JSON.stringify(DECK.slice(0, 4))}; r.node = { kind: "fight", done: false, enemyId: "gisa" }; r.fight = { enemyId: "gisa", elite: false, lifeDelta: 60, cutCards: 3, reward: { gold: [1, 1], pack: "normal", curated: "normal" }, fromEvent: false }; }`);
   await js(`document.querySelector('[data-run="fight"]').click()`);
   check(await until('window.__rw.duel.prompt?.input.type === "mulligan"', 40000), "the duel starts");
   await sleep(1200);

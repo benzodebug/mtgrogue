@@ -37,6 +37,23 @@ const AMBIENT = {
     ["gong_02.ogg", -16, [0, 0], "asetrate=15000,aresample=44100,lowpass=f=700,apad=pad_dur=6,aecho=0.7:0.6:370|790|990:0.5|0.35|0.25,adelay=9000,apad"],
     ["gong_01.ogg", -18, [0, 0], "asetrate=13000,aresample=44100,lowpass=f=600,apad=pad_dur=6,aecho=0.7:0.6:290|680|970:0.5|0.35|0.25,adelay=43000,apad"],
   ] },
+  // a summer meadow that never ends: a light breeze through leaves, and a brook behind the hill
+  lorwyn: { level: 13, layers: [
+    ["storm_arwen_2022.flac", -3, [24, 33], "highpass=f=900,lowpass=f=5200,dynaudnorm=f=2000:g=31:p=0.2:m=8,tremolo=f=0.13:d=0.6"],
+    ["storm_arwen_2022.flac", -14, [70, 78], "highpass=f=140,lowpass=f=600,dynaudnorm=f=2000:g=31:p=0.2:m=8"],
+    ["water_5.wav", -22, [0, 0], "lowpass=f=2600,aecho=0.7:0.6:150|330:0.3|0.2,adelay=14000,apad"],
+    ["water_2.wav", -23, [0, 0], "lowpass=f=2600,aecho=0.7:0.6:170|360:0.3|0.2,adelay=52000,apad"],
+  ] },
+  // a cold steppe: wind with nothing in its way, and a monastery gong on the far side of the valley
+  tarkir: { level: 10, layers: [
+    ["storm_arwen_2022.flac", 0, [50, 41], "highpass=f=180,lowpass=f=2400,dynaudnorm=f=2000:g=31:p=0.2:m=8,tremolo=f=0.1:d=0.45"],
+    ["gong_02.ogg", -19, [0, 0], "asetrate=24000,aresample=44100,lowpass=f=900,apad=pad_dur=5,aecho=0.7:0.6:420|760|980:0.45|0.3|0.2,adelay=21000,apad"],
+  ] },
+  // a desert at noon: dry, thin wind that carries sand, and under it the heat itself
+  amonkhet: { level: 12, layers: [
+    ["storm_arwen_2022.flac", -2, [96, 87], "highpass=f=2200,lowpass=f=8000,dynaudnorm=f=2000:g=31:p=0.2:m=8,tremolo=f=0.1:d=0.8"],
+    ["storm_arwen_2022.flac", -5, [15, 27], "highpass=f=200,lowpass=f=900,dynaudnorm=f=2000:g=31:p=0.2:m=8"],
+  ] },
 };
 
 for (const [name, a] of Object.entries(AMBIENT)) {

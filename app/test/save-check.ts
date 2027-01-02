@@ -3,9 +3,9 @@ export {};
 const m = new Map<string, string>();
 (globalThis as any).localStorage = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => m.set(k, v), removeItem: (k: string) => m.delete(k) };
 const CASES: [string, object, (r: any, R: any) => boolean][] = [
-  ["on the way through Zendikar", { planeId: "zendikar", planeNo: 1, visited: ["innistrad", "zendikar"], step: 4, node: { kind: "shop", done: true } }, (r, R) => r.planeId === "zendikar" && R.nextPlanes(r).join() === "ravnica,phyrexia"],
-  ["Ravnica came second", { planeId: "ravnica", planeNo: 1, visited: ["innistrad", "ravnica"], step: 4, node: { kind: "shop", done: true } }, (r, R) => R.nextPlanes(r).join() === "phyrexia"],
-  ["ended after Innistrad, when it was the only plane", { planeId: "innistrad", planeNo: 0, visited: ["innistrad"], step: 7, node: { kind: "next", done: true }, result: "won" }, (r) => !r.result && r.queue[0]?.destinations.join() === "zendikar,ixalan"],
+  ["on the way through Zendikar", { planeId: "zendikar", planeNo: 1, visited: ["innistrad", "zendikar"], step: 4, node: { kind: "shop", done: true } }, (r, R) => r.planeId === "zendikar" && R.nextPlanes(r).length === 2 && R.nextPlanes(r).every((id: string) => ["ravnica", "phyrexia", "amonkhet"].includes(id))],
+  ["Ravnica came second", { planeId: "ravnica", planeNo: 1, visited: ["innistrad", "ravnica"], step: 4, node: { kind: "shop", done: true } }, (r, R) => R.nextPlanes(r).join() === "phyrexia,amonkhet"],
+  ["ended after Innistrad, when it was the only plane", { planeId: "innistrad", planeNo: 0, visited: ["innistrad"], step: 7, node: { kind: "next", done: true }, result: "won" }, (r) => !r.result && r.queue[0]?.destinations.length === 2 && r.queue[0].destinations.every((id: string) => ["zendikar", "ixalan", "tarkir"].includes(id))],
   ["ended after three planes", { planeId: "ravnica", planeNo: 2, visited: ["innistrad", "zendikar", "ravnica"], step: 7, node: { kind: "next", done: true }, result: "won" }, (r) => r.result === "won" && !r.queue.length],
   ["choosing between two old destinations", { planeId: "innistrad", planeNo: 0, visited: ["innistrad"], step: 7, node: { kind: "next", done: true }, queue: [{ kind: "planeSelect", destinations: ["ravnica", "zendikar"] }] }, (r, R) => { R.choosePlane(r, r.queue[0].destinations[0]); return r.planeNo === 1 && R.nextPlanes(r).length >= 1; }],
 ];

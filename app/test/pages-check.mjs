@@ -9,7 +9,7 @@ import path from "node:path";
 
 const out = path.resolve("test/out"), root = path.join(out, "pages"), BASE = "/mtgrogue/", PORT = 8151, DBG = Number(process.env.RW_DBG ?? 9351); // another port lets two sites be checked at once
 const SITE = process.argv[2] ?? `http://localhost:${PORT}${BASE}`;
-const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".mp3": "audio/mpeg" };
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".mp3": "audio/mpeg", ".woff2": "font/woff2" };
 if (!process.argv[2]) execSync("npx vite build --base=/mtgrogue/ --outDir test/out/pages", { stdio: "ignore" });
 const missing = [];
 const server = process.argv[2] ? null : http.createServer((req, res) => {
@@ -50,14 +50,17 @@ try {
   const t0 = Date.now(), secs = () => ((Date.now() - t0) / 1000).toFixed(1) + "s";
   await send("Page.navigate", { url: SITE });
   check(await until(`window.crossOriginIsolated && !!window.__rw`, 40000), `the game starts, isolated by the service worker (${secs()})`);
+  check(/not approved\/endorsed by wizards/i.test(await js("document.body.innerText")), "the notice shows");
+  await shot("title");
+  check(await js(`Promise.all([document.fonts.load('700 20px "Rogue"', "A1"), document.fonts.load('16px "Alegreya Sans"')]).then((f) => f.every((x) => x.length))`), "the lettering is there");
+  await click('[data-do="heroes"]');
   check(await until(`(() => { const b = document.querySelector('[data-do="begin"]'); return !!b && !/loading/i.test(b.textContent); })()`, 120000), `the rules engine is ready (${secs()})`);
   check(await until(`[...document.querySelectorAll("#select img")].filter(i => i.complete && i.naturalWidth > 0).length >= 5`, 20000), "portraits and cards show");
-  check(/not approved\/endorsed by wizards/i.test(await js("document.body.innerText")), "the notice shows");
   await shot("select");
   for (const [w, h] of [[1920, 950], [1500, 855], [1430, 864], [1387, 772], [1366, 650], [1280, 720], [800, 900], [390, 800]]) {
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(250);
     // every character's page, the tallest one counts
-    const r = await js(`(async () => { let worst = null; for (const id of [...document.querySelectorAll(".slot")].map((s) => s.dataset.id)) { document.querySelector('.slot[data-id="' + id + '"]').click(); await new Promise((r) => setTimeout(r, 40)); const one = (() => { const b = document.querySelector('[data-do="begin"]').getBoundingClientRect(), i = document.querySelector(".hero-info"); return { bottom: Math.round(b.bottom), edge: Math.round(document.querySelector(".legal").getBoundingClientRect().top), wide: i.scrollWidth - i.clientWidth, page: document.querySelector("#select").scrollWidth - document.querySelector("#select").clientWidth, id }; })(); if (!worst || one.bottom > worst.bottom || one.wide > 0 || one.page > 0) worst = one; } return worst; })()`);
+    const r = await js(`(async () => { let worst = null; for (const id of [...document.querySelectorAll(".slot")].map((s) => s.dataset.id)) { document.querySelector('.slot[data-id="' + id + '"]').click(); await new Promise((r) => setTimeout(r, 40)); const one = (() => { const b = document.querySelector('[data-do="begin"]').getBoundingClientRect(), i = document.querySelector(".hero-info"); return { bottom: Math.round(b.bottom), edge: innerHeight, wide: i.scrollWidth - i.clientWidth, page: document.querySelector("#select").scrollWidth - document.querySelector("#select").clientWidth, id }; })(); if (!worst || one.bottom > worst.bottom || one.wide > 0 || one.page > 0) worst = one; } return worst; })()`);
     check(r.wide <= 0 && r.page <= 0 && (w < 1000 || r.bottom <= r.edge), `select fits ${w}x${h} ${JSON.stringify(r)}`);
     // and the panel has the same size and layout for all of them
     const sizes = await js(`(async () => { const all = {}; for (const id of [...document.querySelectorAll(".slot")].map((s) => s.dataset.id)) { document.querySelector('.slot[data-id="' + id + '"]').click(); await new Promise((r) => setTimeout(r, 40)); const k = [".hero", ".blurb", ".facts", ".relic-card", ".sig-cards", ".sig-card", '[data-do="begin"]'].map((q) => { const b = document.querySelector(q).getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map((x) => Math.round(x)).join(","); }).join(" "); (all[k] ??= []).push(id); } return all; })()`);
@@ -83,6 +86,7 @@ try {
   check(await js(`(() => { const m = [...document.querySelectorAll("img.ms")]; return m.length > 0 && m.every(i => i.complete && i.naturalWidth > 0); })()`), "mana symbols show");
   await shot("deck");
   await click('[data-db="done"]'); await sleep(500);
+  await until(`!!document.querySelector(".spot.now")`, 5000); await click(".spot.now"); await sleep(300);
   await click('[data-run="fight"]');
   check(await until(`!!window.__rw.duel.prompt && window.__rw.duel.view?.turn <= 1`, 60000), `the first duel starts (${secs()})`);
   await until(`[...document.querySelectorAll("#hand img")].length >= 7 && [...document.querySelectorAll("#hand img")].every(i => i.complete && i.naturalWidth > 0)`, 15000);

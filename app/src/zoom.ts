@@ -40,7 +40,7 @@ function show() {
     const url = imageByName(nm);
     return `<div class="cz-face">${url ? `<img src="${esc(url)}" alt="${esc(nm)}">` : `<div class="cz-text"><b>${esc(nm)}</b> ${manaHtml(cost)}<br><small>${esc(type)}</small><p>${manaHtml(text)}</p>${esc(pt)}</div>`}</div>`;
   };
-  const html = `<div class="cz-faces">${face(name, c?.cost, c?.type, c?.text)}${c?.back ? face(c.back, "", c.backType, c.backText, c.backPT ?? "") : ""}</div><div class="cz-cap">${esc([name + (c?.back ? ` ⟲ ${c.back}` : ""), RARITY_NAMES[c?.rarity ?? ""], c?.set, isBasic(name) ? "" : `power ${powerOf(name)}`].filter(Boolean).join(" · "))}</div>`;
+  const html = `<div class="cz-faces">${face(name, c?.cost, c?.type, c?.text)}${c?.back ? face(c.back, "", c.backType, c.backText, c.backPT ?? "") : ""}</div><div class="cz-cap">${esc([name + (c?.back ? ` ⟲ ${c.back}` : ""), RARITY_NAMES[c?.rarity ?? ""], c?.set, isBasic(name) ? "" : `strength ${powerOf(name)}/10`].filter(Boolean).join(" · "))}</div>`;
   if (box.dataset.html !== html) { box.innerHTML = html; box.dataset.html = html; }
   box.style.setProperty("--w", `${Math.floor(fits)}px`);
   box.style.left = `${Math.max(EDGE, Math.min(x, innerWidth - all - EDGE))}px`;

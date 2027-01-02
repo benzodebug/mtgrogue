@@ -119,7 +119,7 @@ export const RAVNICA_EVENTS: GameEvent[] = [
     art: { name: "Sunhome, Fortress of the Legion", set: "RAV" },
     text: "\"You!\" shouts the sergeant. \"You look like somebody who gets hit a lot!\" She means it as praise. Behind her, a patrol is warming up.",
     choices: [
-      { id: "spar", label: "Take on the patrol", detail: "Fight The Wojek Patrol (20 life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.",
+      { id: "spar", label: "Take on the patrol", detail: "Fight The Wojek Patrol (LIFE life). Win: choose one of three rares and gain 30 gold. Lose: the run ends.", foe: { id: "boros_legion", life: -5 },
         run: (c) => { c.fight("boros_legion", { gold: [30, 30], curated: "rare" }, -5); return "\"That's the spirit!\" The patrol forms a line. It's a very straight line."; } },
       { id: "train", label: "Join the morning drill", detail: "Lose 3 life. 2 more maximum life.", blocked: tooWeak(3), run: (c) => { c.loseLife(3); c.gainMaxLife(2); return "Two hundred push-ups, a speech, and two hundred more. You've never been so tired or so upright."; } },
       { id: "canteen", label: "Find the canteen", detail: "Heal 6.", run: (c) => { c.heal(6); return "The stew is grey, hot and endless. An army marches on it, and now you see how."; } },

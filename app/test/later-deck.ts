@@ -5,6 +5,12 @@ import { CHARACTERS, type Character } from "../src/characters.ts";
 import { cardInfo, powerOf } from "../src/cards.ts";
 import * as R from "../src/run.ts";
 import { PLANES } from "../src/planes/index.ts";
+import type { PlaneMap } from "../src/planemap.ts";
+/** How good the best way from this spot is: many elites or as few as there can be, and a shop before the boss. */
+export function wayFrom(m: PlaneMap, row: number, i: number, elite: boolean): number {
+  const s = m.rows[row][i], here = (s.kind === "elite" ? (elite ? 10 : -10) : 0) + (row === m.rows.length - 2 && s.kind === "shop" ? 5 : 0);
+  return here + (s.to.length ? Math.max(...s.to.map((j) => wayFrom(m, row + 1, j, elite))) : 0);
+}
 
 /** The road: RW_VIA=theros,ixalan names the planes to take where there's a choice (else the first of each act). */
 const VIA = (process.env.RW_VIA ?? "").split(",");
@@ -38,11 +44,18 @@ export function walk(r: R.Run, ch: Character, seed: number, elite: boolean, ther
         for (const x of h.relics) R.buy(r, { relic: x.id });
         for (const c of h.cards) if (own(c.name)) R.buy(r, { card: c.name });
         if (r.queue[0] === h) R.leaveShop(r);
-      } else if (h.kind === "planeSelect") R.choosePlane(r, h.destinations.find((id) => VIA.includes(id)) ?? h.destinations[0]);
+      } else if (h.kind === "planeSelect") { const want = PLANES.find((p) => p.act === r.planeNo + 2 && VIA.includes(p.id))?.id ?? h.destinations[0]; if (!h.destinations.includes(want)) h.destinations.push(want); R.choosePlane(r, want); } // (also one this run isn't offered)
       else R.ackPack(r);
     } else if (r.fight) R.finishFight(r, true, Math.max(8, r.life - 4));
     else if (r.node.kind === "choice" && !r.node.done) R.chooseRoute(r, elite);
+    else if (R.mapChoices(r).length) {
+      // the way with the most elites, or the fewest; else events, and the shop before the boss
+      const m = r.map!, kinds = ["event", "mystery", "shop", "treasure", "train", "rest"];
+      const score = (i: number) => wayFrom(m, r.step, i, elite) - ((kinds.indexOf(m.rows[r.step][i].kind) + 7) % 7) / 10;
+      R.chooseSpot(r, [...R.mapChoices(r)].sort((a, b) => score(b) - score(a))[0]);
+    }
     else if (r.node.kind === "event" && !r.node.done) { const open = R.eventChoices(r).filter((c) => !c.blocked); R.chooseEvent(r, open[seed % open.length].id); }
   }
+  if (r.result) return; // the whole run was walked
   throw new Error(`never got there (plane ${r.planeId}, step ${r.step})`);
 }

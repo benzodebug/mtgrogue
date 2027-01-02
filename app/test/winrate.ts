@@ -15,7 +15,7 @@ const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) + "%" : "-"
 if (process.env.RW_JOB) {
   (globalThis as any).localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
   const { playOne } = await import("./bot.ts"), R = await import("../src/run.ts"), { CHARACTERS } = await import("../src/characters.ts");
-  const { cardInfo, powerOf } = await import("../src/cards.ts"), { startingLifeOf } = await import("../src/relics.ts"), { laterRun, viaStart } = await import("./later-deck.ts");
+  const { cardInfo, powerOf } = await import("../src/cards.ts"), { startingLifeOf } = await import("../src/relics.ts"), { laterRun, viaStart, wayFrom } = await import("./later-deck.ts");
   const [from, to] = process.env.RW_JOB.split("-").map(Number), chars = CHARACTERS.filter((c) => !process.env.RW_CHAR || process.env.RW_CHAR.split(",").includes(c.id));
   for (let seed = from; seed <= to; seed++) {
     const ch = chars[seed % chars.length], later = Number(process.env.RW_PLANE ?? 1) - 1;
@@ -41,6 +41,7 @@ if (process.env.RW_JOB) {
         } else if (h.kind === "planeSelect") end = "cleared";
         else R.ackPack(r);
       } else if (r.node.kind === "choice" && !r.node.done && !r.fight) R.chooseRoute(r, process.env.RW_ROUTE === "elite");
+      else if (R.mapChoices(r).length) { const way = (i: number) => wayFrom(r.map!, r.step, i, process.env.RW_ROUTE === "elite"); R.chooseSpot(r, [...R.mapChoices(r)].sort((a, b) => way(b) - way(a))[0]); }
       else if (r.node.kind === "event" && !r.node.done && !r.fight) {
         const open = R.eventChoices(r).filter((c: any) => !c.blocked), says = (c: any) => c.detail ?? "";
         const pick = (r.life <= r.maxLife - 6 && open.find((c: any) => /heal/i.test(says(c)))) || open.find((c: any) => !/lose \d+ life|fight|curse/i.test(says(c))) || open[open.length - 1];

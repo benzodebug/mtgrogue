@@ -20,7 +20,7 @@ import { OnlineLink, inviteBase, type LineState } from "./online.ts";
 /** A place at the table, in the engine's order: host, friend, enemy, enemy. */
 export interface CoopSeat { name: string; team: 0 | 1; life: number; art: { name: string; set: string } }
 /** Both pages must be the same version of the game: raise it when the messages change. */
-const PROTOCOL = 8;
+const PROTOCOL = 9;
 const HOST = 0, FRIEND = 1;
 
 export type Msg =
@@ -324,7 +324,7 @@ export class Coop {
       // every seat card sets the team's whole life, so it doesn't matter whose comes first
       const everyone = plane.modifier.everySeat ? [plane.modifier] : [];
       const player = (rs: Relic[]): Loadout => ({ baseLife: ours - extra(rs), relics: [...rs, ...everyone], openingCards: PLAYER.openingCards });
-      const enemy = (e: Enemy, first: boolean): Loadout => ({ baseLife: foesLife, relics: [...(first ? [plane.modifier] : everyone), ...enemyRelics(e)], press: neverBlocks(e.deck), ...HEAD_START });
+      const enemy = (e: Enemy, first: boolean): Loadout => ({ baseLife: foesLife, relics: [...(first ? [plane.modifier] : everyone), ...enemyRelics(e, true)], press: neverBlocks(e.deck), ...HEAD_START });
       const loadouts = [player(relics[0]), player(relics[1]), enemy(foes[0], true), enemy(foes[1], false)];
       const decks = [...runs.map((r, i) => toDecklist(`${heroes[i].name}'s deck`, deckOf(r))), ...foes.map((e, i) => easedDeck(e, plans[i].cutCards))];
       const twins = heroes[0] === heroes[1];
